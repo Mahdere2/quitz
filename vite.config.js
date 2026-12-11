@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  base: './',
   plugins: [
     VitePWA({
       registerType: "autoUpdate",
@@ -12,8 +13,8 @@ export default defineConfig({
         description:
           "Tải lên file JSON để tạo quiz ôn tập trắc nghiệm & tự luận. Hoạt động offline, lưu trữ cloud qua Firebase.",
         lang: "vi",
-        start_url: "/",
-        scope: "/",
+        start_url: "./",
+        scope: "./",
         display: "standalone",
         orientation: "portrait",
         background_color: "#1a1a2e",
@@ -39,7 +40,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
-        navigateFallback: "/index.html",
+        navigateFallback: "index.html",
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
