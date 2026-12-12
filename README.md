@@ -4,6 +4,17 @@ Offline-first quiz and flashcard PWA with multi-schema JSON import, Leitner spac
 
 **Live:** [leducisme.cv/quitz/](https://leducisme.cv/quitz/) · **Stack:** JavaScript, Vite, PWA (`vite-plugin-pwa`), Firebase, Lucide · **Author:** [Lê Đức](https://leducisme.cv)
 
+
+<p align="center">
+  <a href="https://leducisme.cv/quitz/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/preview-dark.png" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/preview-light.png" />
+      <img alt="Quitz — Offline quiz and spaced-repetition PWA interface" src="./docs/preview-dark.png" width="100%" />
+    </picture>
+  </a>
+</p>
+
 ---
 
 ## Core Capabilities
