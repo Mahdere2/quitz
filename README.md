@@ -1,121 +1,69 @@
-# 📚 Quitz — Quiz App (PWA + Firebase)
+# Quitz
 
-Tải lên file JSON để tạo quiz ôn tập **trắc nghiệm & tự luận**. Hoạt động offline, cài được thành app (PWA), lưu trữ vĩnh viễn trên cloud qua Firebase.
+Offline-first quiz and flashcard PWA with multi-schema JSON import, Leitner spaced repetition, URL-compressed sharing, and optional Firebase cloud sync.
 
-## ✨ Tính năng
+**Live:** [leducisme.cv/quitz/](https://leducisme.cv/quitz/) · **Stack:** JavaScript, Vite, PWA (`vite-plugin-pwa`), Firebase, Lucide · **Author:** [Lê Đức](https://leducisme.cv)
 
-- **Nhập quiz 3 cách**: kéo thả file JSON, dán vào ô nhập, hoặc `Ctrl + V` ở bất kỳ đâu.
-- **Tự nhận diện định dạng**: trắc nghiệm / tự luận, nhiều chủ đề, nhiều cấu trúc JSON.
-- **Học thuộc thông minh**:
-  - *Lặp lại ngắt quãng (Leitner)*: câu sai tự động lên lịch ôn lại sau 10 phút → 1 ngày → 3 → 7 → 14 ngày; nút "🔁 Ôn câu yếu" hiện khi có câu đến hạn.
-  - *Flashcard tự chấm* cho câu tự luận: tự gợi nhớ trước khi lật thẻ, tự đánh giá "Đã thuộc / Chưa thuộc".
-  - Xáo cả câu hỏi lẫn lựa chọn; ôn nhanh 10 câu từ toàn bộ thư viện; phiên 10/20 câu chống quá tải.
-- **Chia sẻ bằng 1 link 🔗**: bấm nút share ở mỗi quiz (hoặc màn kết quả). Quiz đã lưu cloud → link ngắn `?s=...`; quiz local → JSON nén thẳng vào URL, không cần server. Người nhận mở link là thêm được vào thư viện.
-- **PWA**: cài thành app trên Android/iOS/desktop, chạy offline hoàn toàn.
-- **Firebase (tùy chọn)**: đăng nhập Email/Google, lưu quiz vĩnh viễn trên cloud, đồng bộ thiết bị.
-- **UX**: dark/light theme, toast thay alert, onboarding lần đầu, xuất quiz ra JSON.
+---
 
-Khi **chưa cấu hình Firebase**, app vẫn chạy đầy đủ ở chế độ local (localStorage) — nút đăng nhập tự ẩn.
+## Core Capabilities
 
-## 🚀 Chạy local
+- **3-Way JSON Import** — Drag-and-drop `.json` files, paste raw JSON, or press `Ctrl + V` anywhere in the app.
+- **Multi-Schema Auto-Detection** — Automatically parses multiple-choice and essay datasets, single topics, or nested topic arrays.
+- **Spaced Repetition & Active Recall**
+  - **Leitner Schedule**: Missed questions are scheduled at `10 min -> 1 day -> 3 days -> 7 days -> 14 days`, surfacing a due-review queue when items mature.
+  - **Self-Graded Essay Flashcards**: Prompts recall before revealing key/supporting points (`-` / `+`) and tracks mastery.
+  - Supports shuffling questions/options, quick 10-question library drills, and 10/20-item focused sessions.
+- **Single-Link Sharing** — Cloud-saved quizzes share via short `?s=...` links; local-only quizzes compress directly into URL parameters without a backend.
+- **Offline PWA & Optional Cloud Sync** — Installable on Android, iOS, and desktop with full offline `localStorage` fallback when Firebase is not configured.
+
+## Local Development
 
 ```bash
 npm install
-npm run dev        # dev server
-npm run build      # build production vào dist/
-npm run preview    # chạy thử bản build
-npm run icons      # (tùy chọn) tạo lại PNG icons cho PWA
+npm run dev      # Start Vite dev server
+npm run build    # Build production bundle into dist/
+npm run preview  # Preview production build
 ```
 
-## ☁️ Bật Firebase (Auth + Firestore + Hosting)
+## Optional Firebase Setup
 
-### 1. Tạo project
-1. Vào [console.firebase.google.com](https://console.firebase.google.com) → **Add project**.
-2. **Authentication** → Sign-in method → bật **Email/Password** và **Google**.
-3. **Firestore Database** → **Create database** (chọn region gần VN, bắt đầu ở *production mode*).
-4. **Project settings** → Your apps → thêm **Web app (</>**) → copy `firebaseConfig`.
+1. Create a Firebase project and enable **Email/Password** and **Google** authentication plus **Firestore Database**.
+2. Copy `.env.example` to `.env` and populate your `VITE_FIREBASE_*` keys.
+3. Deploy Firestore security rules restricting private writes to `request.auth.uid == resource.data.ownerId` while allowing reads when `isPublic == true`.
+4. To deploy with Firebase Hosting: `npm run deploy` (`npm run build && firebase deploy`).
 
-### 2. Cấu hình app
-```bash
-copy .env.example .env
-```
-Dán các giá trị `VITE_FIREBASE_*` vào `.env` rồi chạy lại `npm run dev` / build lại.
+## Project Structure
 
-### 3. Firestore security rules
-Firestore Console → Rules → dán:
-
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /quizzes/{quizId} {
-      allow read: if resource.data.isPublic == true
-                  || request.auth != null
-                  && request.auth.uid == resource.data.ownerId;
-      allow create: if request.auth != null
-                    && request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if request.auth != null
-                            && request.auth.uid == resource.data.ownerId;
-    }
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-    }
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-```
-
-### 4. Deploy Hosting
-```bash
-npm i -g firebase-tools
-firebase login
-firebase init hosting   # chọn dist/ làm public dir, Yes cho SPA rewrite
-npm run deploy          # = build + firebase deploy
-```
-Sau khi deploy, thêm domain host vào **Authentication → Settings → Authorized domains** (localhost đã có sẵn):
-- Firebase Hosting: `*.web.app` tự thêm sẵn.
-- Vercel: thêm `ten-project.vercel.app`.
-- Lưu ý: `.env` không được push lên GitHub — trên Vercel phải dán lại 6 biến `VITE_FIREBASE_*` trong *Settings → Environment Variables* rồi redeploy.
-
-## 📱 Cài thành app (PWA)
-
-- **Android (Chrome)**: mở app → nút **⬇️ Tải app** trên thanh trên cùng (hoặc menu ⋮ → *Add to Home screen*).
-- **iOS (Safari)**: nút **Chia sẻ ⬆** → *Thêm vào Màn hình chính*.
-- **Desktop (Chrome/Edge)**: biểu tượng cài ở cuối thanh địa chỉ.
-
-App chạy fullscreen, offline hoàn toàn (quiz đã lưu trong máy vẫn làm được khi mất mạng).
-
-## 🗂️ Cấu trúc code
-
-```
+```text
 src/
-├── main.js               # bootstrap, nối các views
-├── config/firebase.js    # khởi tạo Firebase (tự tắt khi thiếu .env)
+├── main.js               # App bootstrap and view routing
+├── config/firebase.js    # Optional Firebase initialization (auto-disabled without .env)
 ├── core/
-│   ├── quiz-parser.js    # parse đa định dạng JSON
-│   ├── quiz-engine.js    # state machine phiên làm bài
-│   ├── store.js          # state + subscribe/emit
-│   └── storage/
-│       ├── local.js      # localStorage (offline-first)
-│       └── cloud.js      # Firestore (sync, kết quả)
-├── auth/                 # Firebase Auth + modal đăng nhập
-├── pwa/install.js        # beforeinstallprompt + hướng dẫn iOS
-└── ui/                   # views, toast, modal, theme, onboarding
+│   ├── quiz-parser.js    # Multi-format JSON parser
+│   ├── quiz-engine.js    # Study session state machine
+│   ├── store.js          # Reactive state store
+│   └── storage/          # localStorage (offline-first) & Firestore sync
+├── auth/                 # Firebase Auth & sign-in modal
+├── pwa/install.js        # Install prompt & iOS guidance
+└── ui/                   # Views, toast notifications, modals, theme, onboarding
 ```
 
-## 🧪 Định dạng JSON hỗ trợ
+## Supported JSON Schema
 
 ```json
 {
   "type": "multiple_choice",
-  "topic": "TÊN CHỦ ĐỀ",
+  "topic": "TOPIC_NAME",
   "questions": [
-    { "id": "CD1_1", "question": "Câu hỏi?", "options": ["A. ...", "B. ..."], "answer": "A. ..." }
+    {
+      "id": "Q1",
+      "question": "Question text?",
+      "options": ["A. Option 1", "B. Option 2"],
+      "answer": "A. Option 1"
+    }
   ]
 }
 ```
 
-Tự luận: `"type": "essay"`, mỗi câu có `question` + `answer` (dòng bắt đầu bằng `-` là ý chính, `+` là ý phụ).
-Cũng hỗ trợ: mảng câu hỏi, mảng nhiều chủ đề, object lồng nhiều mảng.
+For essay drills, set `"type": "essay"` with `question` and `answer` (lines starting with `-` mark primary points; `+` marks supporting details).
