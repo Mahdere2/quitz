@@ -1,5 +1,6 @@
 // Bootstrap app: khởi tạo store, 4 tab + overlays, auth, PWA.
 import "./styles/styles.css";
+import "katex/dist/katex.min.css";
 import { perf } from "./core/perf.js";
 import { registerSW } from "virtual:pwa-register";
 import { initQuizzes, getState } from "./core/store.js";
@@ -135,11 +136,14 @@ initTopicsView({
     const label = limit ? `${quiz.fileName} — ${pool.length} câu` : quiz.fileName;
     beginQuiz(quiz, pool, label, mode, isShuffle);
   },
-  onSelectTopic: (quiz, topicIndex, mode, qType, order) => {
+  onSelectTopic: (quiz, topicIndex, mode, qType, order, limit = 0) => {
     const topic = quiz.topics ? quiz.topics[topicIndex] : null;
     const baseList = topic ? (topic.questions || []) : (quiz.questions || []);
     let pool = filterQuestionsByType(baseList, qType);
     const isShuffle = order === "shuffle";
+    if (limit && limit > 0 && pool.length > limit) {
+      pool = isShuffle ? shuffleArray([...pool]).slice(0, limit) : pool.slice(0, limit);
+    }
     const label = topic ? `${quiz.fileName} — ${topic.topic}` : quiz.fileName;
     beginQuiz(quiz, pool, label, mode, isShuffle);
   },
@@ -176,8 +180,16 @@ initResultView({
       type: w.type || (w.options && w.options.length > 0 ? "multiple_choice" : "essay"),
       points: w.points,
       explanation: w.explanation,
+      hint: w.hint,
+      level: w.level,
+      passage: w.passage,
+      passageTitle: w.passageTitle,
+      blankIndex: w.blankIndex,
+      acceptableAnswers: w.acceptableAnswers,
+      tolerance: w.tolerance,
       srsKey: w.srsKey
     }));
+    if (wrongQuestions.length === 0) return;
     beginQuiz(null, wrongQuestions, "Ôn tập câu sai");
   },
   onHome: () => {
@@ -192,16 +204,34 @@ async function handleIncomingShare() {
   if (!incoming) return;
   clearShareFromUrl();
 
+  const data = incoming.data || {};
+  const qCount = Array.isArray(data.questions)
+    ? data.questions.length
+    : Array.isArray(data.parts)
+      ? data.parts.reduce((s, p) => s + (Array.isArray(p?.questions) ? p.questions.length : 0), 0)
+      : 0;
+
   const modal = document.getElementById("shareModal");
   document.getElementById("shareModalInfo").textContent =
-    `"${incoming.name}" — ${incoming.data.questions.length} câu hỏi. Thêm vào thư viện của bạn?`;
+    `"${incoming.name}" — ${qCount} câu hỏi. Thêm vào thư viện của bạn?`;
   modal.classList.add("open");
+
+  const closeShare = () => {
+    modal.classList.remove("open");
+    document.removeEventListener("keydown", onEsc);
+  };
+  const onEsc = (e) => {
+    if (e.key === "Escape" && modal.classList.contains("open")) {
+      closeShare();
+    }
+  };
+  document.addEventListener("keydown", onEsc);
 
   document.getElementById("shareAcceptBtn").addEventListener(
     "click",
     () => {
       const quiz = importJSON(incoming.data, `${incoming.name} (chia sẻ)`);
-      modal.classList.remove("open");
+      closeShare();
       if (quiz) {
         toastSuccess(`Đã thêm "${quiz.fileName}" vào thư viện.`);
         showTab("libraryScreen");
@@ -211,7 +241,7 @@ async function handleIncomingShare() {
   );
   document.getElementById("shareCancelBtn").addEventListener(
     "click",
-    () => modal.classList.remove("open"),
+    closeShare,
     { once: true }
   );
 }

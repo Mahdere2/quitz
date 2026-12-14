@@ -174,16 +174,17 @@ export function matchShortAnswer(correctAnswer, userAnswer, options = {}) {
   const uNorm = normalizeTextAnswer(userAnswer);
 
   for (const target of targets) {
-    // 1. So khớp số học nếu cả 2 đều là số (hỗ trợ cả phần trăm: 90% vs 0.9)
+    // 1. So khớp số học nếu cả 2 đều là số (chỉ cho phép quy đổi % khi 1 trong 2 chứa ký hiệu %)
     const tNum = normalizeNumericAnswer(target);
     if (uNum !== null && tNum !== null) {
       if (Math.abs(uNum - tNum) <= Math.max(1e-9, tolerance)) {
         return true;
       }
-      // Hỗ trợ tỷ lệ phần trăm: VD 90% (90) vs 0.9, hoặc 0.81 vs 81%
+      const hasPercent = String(userAnswer).includes("%") || String(target).includes("%");
       if (
-        Math.abs(uNum * 100 - tNum) <= Math.max(1e-4, tolerance) ||
-        Math.abs(uNum - tNum * 100) <= Math.max(1e-4, tolerance)
+        hasPercent &&
+        (Math.abs(uNum * 100 - tNum) <= Math.max(1e-4, tolerance) ||
+          Math.abs(uNum - tNum * 100) <= Math.max(1e-4, tolerance))
       ) {
         return true;
       }

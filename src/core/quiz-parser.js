@@ -321,9 +321,12 @@ export function normalizeQuestion(q, topic, index, type = "multiple_choice") {
     passageTitle: q.passageTitle || q.readingTitle || "",
     blankIndex,
     acceptableAnswers: q.acceptableAnswers || q.alternatives || q.accepted || [],
-    tolerance: Number(q.tolerance) || 0,
-    points: q.points != null ? Number(q.points) : fallbackPoints(questionType)
+    tolerance: Number(q.tolerance) || 0
   };
+
+  if (q.points != null) {
+    res.points = Number(q.points);
+  }
 
   if (q.items) {
     res.items = q.items;
@@ -581,13 +584,33 @@ export function parseRawTextQuiz(rawText = "", suggestedName = "Bộ đề từ 
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 
 function parseThpt2026(data, fileName) {
-  const rawSubject = String(data.subject || "").trim();
+  const rawSubject = String(data.subject || data.topic || "").trim();
   const subject = resolveSubject(rawSubject) || rawSubject || "";
   const structure = resolveSubject(rawSubject) ? EXAM_STRUCTURES[subject] : null;
   const questions = [];
   const topics = [];
 
-  (data.parts || []).forEach((part, pIndex) => {
+  let partsList = Array.isArray(data.parts) && data.parts.length > 0 ? data.parts : null;
+  // Fallback tương thích khi đề THPT 2026 được xuất dưới dạng mảng questions phẳng
+  if (!partsList && Array.isArray(data.questions) && data.questions.length > 0) {
+    const grouped = new Map();
+    data.questions.forEach((q) => {
+      const partKey =
+        q.part ||
+        (q.type === "true_false" || Array.isArray(q.items)
+          ? "Phần II"
+          : q.type === "short_answer"
+          ? "Phần III"
+          : "Phần I");
+      if (!grouped.has(partKey)) {
+        grouped.set(partKey, { part: partKey, type: q.type || null, questions: [] });
+      }
+      grouped.get(partKey).questions.push(q);
+    });
+    partsList = [...grouped.values()];
+  }
+
+  (partsList || []).forEach((part, pIndex) => {
     const rawPart = String(part.part || pIndex + 1);
     const roman = rawPart.match(/[ivx]+/i);
     const partKey = roman ? roman[0].toUpperCase() : String(pIndex + 1);
@@ -647,7 +670,14 @@ function normalizeExamQuestion(q, partLabel, type, index, points, topic) {
     part: partLabel,
     type,
     points,
-    explanation: q.explanation || q.solution || q.loiGiai || ""
+    explanation: q.explanation || q.solution || q.loiGiai || "",
+    hint: q.hint || q.goiY || "",
+    level: q.level || q.difficulty || q.bloom || "",
+    passage: q.passage || q.readingText || q.context || "",
+    passageTitle: q.passageTitle || q.readingTitle || "",
+    blankIndex: q.blankIndex != null ? Number(q.blankIndex) : null,
+    acceptableAnswers: q.acceptableAnswers || q.alternatives || q.accepted || [],
+    tolerance: Number(q.tolerance) || 0
   };
 
   if (type === "multiple_choice") {
@@ -710,4 +740,34 @@ export function filterQuestionsByType(questions, filterType = "all") {
     }
     return t === filterType;
   });
+}
+
+/**
+ * Chuẩn hóa payload khi xuất file JSON hoặc chia sẻ link để đảm bảo nhập lại 100% trọn vẹn (kể cả đề THPT 2026)
+ */
+export function serializeQuizForExport(quiz) {
+  if (!quiz) return null;
+  if (quiz.quizType === "thpt2026" || quiz.exam) {
+    const partMap = new Map();
+    (quiz.questions || []).forEach((q) => {
+      const rawPart = String(q.part || "Phần I");
+      const roman = rawPart.match(/[ivx]+/i);
+      const partKey = roman ? roman[0].toUpperCase() : "I";
+      if (!partMap.has(partKey)) {
+        partMap.set(partKey, { part: partKey, type: q.type || "multiple_choice", questions: [] });
+      }
+      partMap.get(partKey).questions.push(q);
+    });
+    return {
+      examFormat: "thpt2026",
+      subject: quiz.exam?.subject || quiz.subject || quiz.mainTopic || "Đề THPT 2026",
+      topic: quiz.mainTopic || quiz.fileName,
+      parts: [...partMap.values()]
+    };
+  }
+  return {
+    type: quiz.quizType || "multiple_choice",
+    topic: quiz.mainTopic || quiz.fileName,
+    questions: quiz.questions || []
+  };
 }

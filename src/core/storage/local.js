@@ -105,6 +105,14 @@ export function saveDailyGoal(n) {
   return clamped;
 }
 
+// ---------- Khóa ngày theo giờ địa phương (tránh lệch UTC+7 ở Việt Nam) ----------
+export function localDateKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 // ---------- Bản đồ hoạt động hàng ngày (Activity Heatmap) ----------
 export function getActivityMap() {
   return safeGet(`${PREFIX}activity`, {});
@@ -112,11 +120,14 @@ export function getActivityMap() {
 
 // ---------- Thống kê Streak & Hoạt động hàng ngày ----------
 export function getStudyStats() {
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = localDateKey(now);
+  const yestDate = new Date(now);
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yesterday = localDateKey(yestDate);
+
   const data = safeGet(`${PREFIX}study_stats`, { lastDate: "", streak: 0, todayCount: 0 });
   if (data.lastDate !== today) {
-    // Kiểm tra xem lastDate có phải là ngày hôm qua không
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     const streak = data.lastDate === yesterday ? data.streak : 0;
     return { streak, todayCount: 0 };
   }
@@ -124,28 +135,34 @@ export function getStudyStats() {
 }
 
 export function recordStudyActivity(count = 1) {
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const safeCount = Math.max(0, Math.round(Number(count) || 0));
+  if (safeCount === 0) return getStudyStats();
+
+  const now = new Date();
+  const today = localDateKey(now);
+  const yestDate = new Date(now);
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yesterday = localDateKey(yestDate);
   const data = safeGet(`${PREFIX}study_stats`, { lastDate: "", streak: 0, todayCount: 0 });
 
   let streak = data.streak || 0;
   let todayCount = data.todayCount || 0;
 
   if (data.lastDate === today) {
-    todayCount += count;
+    todayCount += safeCount;
   } else if (data.lastDate === yesterday) {
     streak += 1;
-    todayCount = count;
+    todayCount = safeCount;
   } else {
     streak = 1;
-    todayCount = count;
+    todayCount = safeCount;
   }
 
   safeSet(`${PREFIX}study_stats`, { lastDate: today, streak, todayCount });
 
   // Ghi nhận vào bản đồ hoạt động để dựng heatmap (giữ 370 ngày gần nhất)
   const activity = safeGet(`${PREFIX}activity`, {});
-  activity[today] = (activity[today] || 0) + count;
+  activity[today] = (activity[today] || 0) + safeCount;
   const keys = Object.keys(activity).sort();
   while (keys.length > 370) delete activity[keys.shift()];
   safeSet(`${PREFIX}activity`, activity);

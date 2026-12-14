@@ -1,10 +1,21 @@
 // Tab Profile — Thẻ tài khoản, Bảng phân tích năng lực EdTech, Lịch sử khảo thí, Sao lưu & Cài đặt.
 import { isSoundEnabled, setSoundEnabled } from "../sound.js";
-import { getAttempts, clearAttempts, getStudyStats, getDailyGoal, saveDailyGoal, getActivityMap } from "../../core/storage/local.js";
+import {
+  getAttempts,
+  clearAttempts,
+  getStudyStats,
+  getDailyGoal,
+  saveDailyGoal,
+  getActivityMap,
+  localDateKey
+} from "../../core/storage/local.js";
 import { getState } from "../../core/store.js";
 import { perf } from "../../core/perf.js";
 import { fmtScore } from "../../core/exam-config.js";
+import { importBackupData } from "./create.js";
 import { iconSvg, hydrateIcons } from "../icons.js";
+import { confirmDialog } from "../confirm.js";
+import { showTab } from "../router.js";
 import { toast, toastError, toastSuccess } from "../toast.js";
 
 const MODE_LABELS = {
@@ -75,26 +86,61 @@ export function initProfileView() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `quitz-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `quitz-backup-${localDateKey()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       toastSuccess(`Đã xuất file sao lưu (${quizzes.length} bộ đề).`);
     });
   }
 
+  // Khôi phục kho đề từ file sao lưu JSON
+  const importBackupBtn = document.getElementById("importBackupBtn");
+  const backupFileInput = document.getElementById("backupFileInput");
+  if (importBackupBtn && backupFileInput) {
+    importBackupBtn.addEventListener("click", () => backupFileInput.click());
+    backupFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const restored = importBackupData(data);
+        if (restored > 0) {
+          toastSuccess(`Đã khôi phục thành công ${restored} bộ đề vào Thư viện!`);
+          showTab("libraryScreen");
+        } else {
+          toastError("Không tìm thấy bộ đề hợp lệ trong file sao lưu.");
+        }
+      } catch (err) {
+        toastError(`Không thể đọc file sao lưu: ${err.message}`);
+      }
+    });
+  }
+
   const clearBtn = document.getElementById("clearAttemptsBtn");
   if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      if (confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử thi và luyện tập không?")) {
-        clearAttempts();
-        renderProfileDashboard();
-        toast("Đã xóa lịch sử khảo thí.", { duration: 1500 });
-      }
+    clearBtn.addEventListener("click", async () => {
+      const ok = await confirmDialog({
+        title: "Xóa lịch sử khảo thí?",
+        message: "Toàn bộ thống kê lượt thi và lịch sử luyện tập sẽ bị xóa khỏi thiết bị này.",
+        okText: "Xóa lịch sử",
+        danger: true
+      });
+      if (!ok) return;
+      clearAttempts();
+      renderProfileDashboard();
+      toast("Đã xóa lịch sử khảo thí.", { duration: 1500 });
     });
   }
 
   window.addEventListener("quitz:tab", (e) => {
     if (e.detail === "profileScreen") {
+      if (soundToggle) soundToggle.checked = isSoundEnabled();
+      if (ecoToggle) ecoToggle.checked = perf.isLowPerf();
+      const themeToggle = document.getElementById("themeToggle");
+      if (themeToggle) themeToggle.checked = (document.documentElement.dataset.theme || "dark") === "dark";
+      syncGoal();
       renderProfileDashboard();
     }
   });
@@ -238,7 +284,7 @@ function renderHeatmap() {
     for (let d = 0; d < 7; d++) {
       const date = new Date(start);
       date.setDate(start.getDate() + w * 7 + d);
-      const key = date.toISOString().slice(0, 10);
+      const key = localDateKey(date);
       const count = activity[key] || 0;
       const cell = document.createElement("span");
       if (date > today) {

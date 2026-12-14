@@ -189,6 +189,7 @@ export class QuizEngine {
     } else {
       this.wrongAnswers.push({
         id: question.id,
+        questionIndex: this.index,
         topic: question.topic,
         question: question.question,
         part: question.part,
@@ -197,8 +198,13 @@ export class QuizEngine {
         correctAnswer: question.answer,
         options: question.options,
         points: question.points,
-        pointsEarned: 0,
+        ...(question.points != null ? { pointsEarned: 0 } : {}),
         explanation: question.explanation,
+        hint: question.hint,
+        level: question.level,
+        passage: question.passage,
+        passageTitle: question.passageTitle,
+        blankIndex: question.blankIndex,
         srsKey: question.srsKey || (this.quizId ? `${this.quizId}:${question.id}` : null)
       });
     }
@@ -235,19 +241,23 @@ export class QuizEngine {
     this.answered = true;
     const question = this.current;
     const items = question.items || [];
-    const chosen = items.map((_, i) => Boolean(choices[i]));
+    const chosen = items.map((_, i) =>
+      choices[i] === true ? true : choices[i] === false ? false : undefined
+    );
     const correctCount = items.reduce(
-      (n, item, i) => n + (chosen[i] === Boolean(item.correct) ? 1 : 0),
+      (n, item, i) =>
+        n + (chosen[i] !== undefined && chosen[i] === Boolean(item.correct) ? 1 : 0),
       0
     );
     const ok = items.length > 0 && correctCount === items.length;
-    const earned = question.points ? trueFalsePoints(correctCount) : ok ? 1 : 0;
+    const earned = question.points != null ? trueFalsePoints(correctCount) : 0;
 
     if (ok) {
       this.score++;
     } else {
       this.wrongAnswers.push({
         id: question.id,
+        questionIndex: this.index,
         topic: question.topic,
         question: question.question,
         part: question.part,
@@ -256,8 +266,12 @@ export class QuizEngine {
         yourAnswer: chosen,
         correctAnswer: items,
         points: question.points,
-        pointsEarned: earned,
+        ...(question.points != null ? { pointsEarned: earned } : {}),
         explanation: question.explanation,
+        hint: question.hint,
+        level: question.level,
+        passage: question.passage,
+        passageTitle: question.passageTitle,
         srsKey: question.srsKey || (this.quizId ? `${this.quizId}:${question.id}` : null)
       });
     }
@@ -301,15 +315,23 @@ export class QuizEngine {
     } else {
       this.wrongAnswers.push({
         id: question.id,
+        questionIndex: this.index,
         topic: question.topic,
         question: question.question,
         part: question.part,
         type: "short_answer",
         yourAnswer: text,
         correctAnswer: question.answer,
+        acceptableAnswers: question.acceptableAnswers,
+        tolerance: question.tolerance,
         points: question.points,
-        pointsEarned: 0,
+        ...(question.points != null ? { pointsEarned: 0 } : {}),
         explanation: question.explanation,
+        hint: question.hint,
+        level: question.level,
+        passage: question.passage,
+        passageTitle: question.passageTitle,
+        blankIndex: question.blankIndex,
         srsKey: question.srsKey || (this.quizId ? `${this.quizId}:${question.id}` : null)
       });
     }
@@ -345,13 +367,14 @@ export class QuizEngine {
     if (this.answered) return null;
     this.answered = true;
     const question = this.current;
-    const earned = correct ? (question.points || 1.0) : 0;
+    const earned = correct && question.points != null ? question.points : 0;
 
     if (correct) {
       this.score++;
     } else {
       this.wrongAnswers.push({
         id: question.id,
+        questionIndex: this.index,
         topic: question.topic,
         question: question.question,
         part: question.part,
@@ -359,8 +382,12 @@ export class QuizEngine {
         yourAnswer: "Tự đánh giá: Chưa nhớ / Cần ôn lại",
         correctAnswer: question.answer,
         points: question.points,
-        pointsEarned: 0,
+        ...(question.points != null ? { pointsEarned: 0 } : {}),
         explanation: question.explanation,
+        hint: question.hint,
+        level: question.level,
+        passage: question.passage,
+        passageTitle: question.passageTitle,
         srsKey: question.srsKey || (this.quizId ? `${this.quizId}:${question.id}` : null)
       });
     }
@@ -374,11 +401,76 @@ export class QuizEngine {
       type: "essay",
       ok: correct,
       earned,
-      maxPoints: question.points || 1.0,
+      maxPoints: question.points || 0,
       your: correct ? "Đã thuộc" : "Chưa thuộc",
       correct: question.answer
     });
-    return { ok: correct, earned, maxPoints: question.points || 1.0 };
+    return { ok: correct, earned, maxPoints: question.points || 0 };
+  }
+
+  /**
+   * Chấm điểm chế độ Flashcard 3D (hỗ trợ cập nhật lại nếu quay lại thẻ trước)
+   */
+  answerFlashcard(correct = true) {
+    if (this.finished) return null;
+    const question = this.current;
+    if (!question) return null;
+
+    const prev = this.userAnswers[this.index];
+    const earned = correct && question.points != null ? question.points : 0;
+
+    if (prev) {
+      if (prev.ok) this.score = Math.max(0, this.score - 1);
+      this.pointsScored = Math.max(0, this.pointsScored - (prev.earned || 0));
+      this.wrongAnswers = this.wrongAnswers.filter((w) => w.questionIndex !== this.index);
+      this.results = this.results.filter((r) => r.index !== this.index);
+    }
+
+    this.answered = true;
+    if (correct) {
+      this.score++;
+    } else {
+      this.wrongAnswers.push({
+        id: question.id,
+        questionIndex: this.index,
+        topic: question.topic,
+        question: question.question,
+        part: question.part,
+        type: question.type || "essay",
+        items: question.items,
+        options: question.options,
+        yourAnswer: "Chưa thuộc (Flashcard 3D)",
+        correctAnswer: question.type === "true_false" ? question.items : question.answer,
+        points: question.points,
+        ...(question.points != null ? { pointsEarned: 0 } : {}),
+        explanation: question.explanation,
+        hint: question.hint,
+        level: question.level,
+        passage: question.passage,
+        passageTitle: question.passageTitle,
+        blankIndex: question.blankIndex,
+        srsKey: question.srsKey || (this.quizId ? `${this.quizId}:${question.id}` : null)
+      });
+    }
+
+    this.pointsScored += earned;
+    this.userAnswers[this.index] = {
+      value: correct ? "Đã thuộc" : "Chưa thuộc",
+      ok: correct,
+      earned
+    };
+    this.results.push({
+      id: question.id,
+      index: this.index,
+      part: question.part,
+      type: question.type || "essay",
+      ok: correct,
+      earned,
+      maxPoints: question.points || 0,
+      your: correct ? "Đã thuộc" : "Chưa thuộc",
+      correct: question.answer
+    });
+    return { ok: correct, earned, maxPoints: question.points || 0 };
   }
 
   /**
@@ -394,32 +486,42 @@ export class QuizEngine {
     const totalSeconds = Math.max(1, Math.floor((Date.now() - this.startTime) / 1000));
     const topicStats = {};
 
+    let answeredCount = 0;
+
     this.questions.forEach((q, i) => {
       const type = q.type || (q.options && q.options.length > 0 ? "multiple_choice" : "essay");
       const userAns = this.userAnswers[i]?.value;
       const topicKey = q.topic || q.part || "Chung";
+      const srsKey = q.srsKey || (this.quizId ? `${this.quizId}:${q.id}` : null);
+      const qMaxPts = q.points != null ? q.points : 0;
 
       if (!topicStats[topicKey]) {
         topicStats[topicKey] = { correct: 0, total: 0, earned: 0, maxPoints: 0 };
       }
       topicStats[topicKey].total++;
-      topicStats[topicKey].maxPoints += q.points || (type === "true_false" ? 1.0 : 0.25);
+      topicStats[topicKey].maxPoints += qMaxPts;
 
       if (type === "true_false") {
         const items = q.items || [];
-        const choices = userAns || {};
-        const chosen = items.map((_, idx) => Boolean(choices[idx]));
+        const choices = userAns && typeof userAns === "object" ? userAns : {};
+        const chosen = items.map((_, idx) =>
+          choices[idx] === true ? true : choices[idx] === false ? false : undefined
+        );
+        if (chosen.some((v) => v !== undefined)) answeredCount++;
+
         const correctCount = items.reduce(
-          (n, item, idx) => n + (chosen[idx] === Boolean(item.correct) ? 1 : 0),
+          (n, item, idx) =>
+            n + (chosen[idx] !== undefined && chosen[idx] === Boolean(item.correct) ? 1 : 0),
           0
         );
         const ok = items.length > 0 && correctCount === items.length;
-        const earned = q.points ? trueFalsePoints(correctCount) : ok ? 1 : 0;
+        const earned = q.points != null ? trueFalsePoints(correctCount) : 0;
 
         if (ok) this.score++;
         else {
           this.wrongAnswers.push({
             id: q.id,
+            questionIndex: i,
             topic: q.topic,
             question: q.question,
             part: q.part,
@@ -428,8 +530,13 @@ export class QuizEngine {
             yourAnswer: chosen,
             correctAnswer: items,
             points: q.points,
-            pointsEarned: earned,
-            explanation: q.explanation
+            ...(q.points != null ? { pointsEarned: earned } : {}),
+            explanation: q.explanation,
+            hint: q.hint,
+            level: q.level,
+            passage: q.passage,
+            passageTitle: q.passageTitle,
+            srsKey
           });
         }
         this.pointsScored += earned;
@@ -444,33 +551,44 @@ export class QuizEngine {
           type: "true_false",
           ok,
           earned,
-          maxPoints: q.points || 1.0,
+          maxPoints: qMaxPts,
           your: chosen,
           correct: items
         });
       } else if (type === "short_answer") {
-        const ok = matchShortAnswer(q.answer, userAns, q);
-        const earned = ok ? q.points || 0 : 0;
+        const trimmed = userAns != null ? String(userAns).trim() : "";
+        if (trimmed) answeredCount++;
+        const ok = matchShortAnswer(q.answer, trimmed, q);
+        const earned = ok ? qMaxPts : 0;
         if (ok) this.score++;
         else {
           this.wrongAnswers.push({
             id: q.id,
+            questionIndex: i,
             topic: q.topic,
             question: q.question,
             part: q.part,
             type: "short_answer",
-            yourAnswer: userAns ?? "",
+            yourAnswer: trimmed || "Chưa trả lời",
             correctAnswer: q.answer,
+            acceptableAnswers: q.acceptableAnswers,
+            tolerance: q.tolerance,
             points: q.points,
-            pointsEarned: 0,
-            explanation: q.explanation
+            ...(q.points != null ? { pointsEarned: 0 } : {}),
+            explanation: q.explanation,
+            hint: q.hint,
+            level: q.level,
+            passage: q.passage,
+            passageTitle: q.passageTitle,
+            blankIndex: q.blankIndex,
+            srsKey
           });
         }
         this.pointsScored += earned;
         topicStats[topicKey].earned += earned;
         if (ok) topicStats[topicKey].correct++;
 
-        this.userAnswers[i] = { value: userAns, ok, earned };
+        this.userAnswers[i] = { value: trimmed || undefined, ok, earned };
         this.results.push({
           id: q.id,
           index: i,
@@ -478,33 +596,41 @@ export class QuizEngine {
           type: "short_answer",
           ok,
           earned,
-          maxPoints: q.points || 0.25,
-          your: userAns,
+          maxPoints: qMaxPts,
+          your: trimmed || "Chưa trả lời",
           correct: q.answer
         });
       } else if (type === "essay") {
-        const isOk = Boolean(this.userAnswers[i]?.ok || (userAns && userAns !== "Chưa trả lời"));
-        const earned = isOk ? (q.points || 1.0) : 0;
+        const trimmed = userAns != null ? String(userAns).trim() : "";
+        if (trimmed) answeredCount++;
+        const isOk = Boolean(this.userAnswers[i]?.ok || (trimmed && trimmed !== "Chưa trả lời"));
+        const earned = isOk ? qMaxPts : 0;
         if (isOk) this.score++;
         else {
           this.wrongAnswers.push({
             id: q.id,
+            questionIndex: i,
             topic: q.topic,
             question: q.question,
             part: q.part,
             type: "essay",
-            yourAnswer: userAns || "Chưa trả lời",
+            yourAnswer: trimmed || "Chưa trả lời",
             correctAnswer: q.answer,
             points: q.points,
-            pointsEarned: 0,
-            explanation: q.explanation
+            ...(q.points != null ? { pointsEarned: 0 } : {}),
+            explanation: q.explanation,
+            hint: q.hint,
+            level: q.level,
+            passage: q.passage,
+            passageTitle: q.passageTitle,
+            srsKey
           });
         }
         this.pointsScored += earned;
         topicStats[topicKey].earned += earned;
         if (isOk) topicStats[topicKey].correct++;
 
-        this.userAnswers[i] = { value: userAns || "Đã nộp", ok: isOk, earned };
+        this.userAnswers[i] = { value: trimmed || undefined, ok: isOk, earned };
         this.results.push({
           id: q.id,
           index: i,
@@ -512,21 +638,23 @@ export class QuizEngine {
           type: "essay",
           ok: isOk,
           earned,
-          maxPoints: q.points || 1.0,
-          your: userAns || "Chưa trả lời",
+          maxPoints: qMaxPts,
+          your: trimmed || "Chưa trả lời",
           correct: q.answer
         });
       } else {
         // multiple_choice
+        if (userAns != null && userAns !== "") answeredCount++;
         const sClean = cleanOptionPrefix(userAns).text.toLowerCase().trim();
         const aClean = cleanOptionPrefix(q.answer).text.toLowerCase().trim();
         const ok = Boolean(userAns) && (userAns === q.answer || (sClean && sClean === aClean));
-        const earned = ok ? q.points || 0 : 0;
+        const earned = ok ? qMaxPts : 0;
 
         if (ok) this.score++;
         else {
           this.wrongAnswers.push({
             id: q.id,
+            questionIndex: i,
             topic: q.topic,
             question: q.question,
             part: q.part,
@@ -535,8 +663,14 @@ export class QuizEngine {
             correctAnswer: q.answer,
             options: q.options,
             points: q.points,
-            pointsEarned: 0,
-            explanation: q.explanation
+            ...(q.points != null ? { pointsEarned: 0 } : {}),
+            explanation: q.explanation,
+            hint: q.hint,
+            level: q.level,
+            passage: q.passage,
+            passageTitle: q.passageTitle,
+            blankIndex: q.blankIndex,
+            srsKey
           });
         }
         this.pointsScored += earned;
@@ -551,8 +685,8 @@ export class QuizEngine {
           type: "multiple_choice",
           ok,
           earned,
-          maxPoints: q.points || 0.25,
-          your: userAns,
+          maxPoints: qMaxPts,
+          your: userAns ?? "Chưa trả lời",
           correct: q.answer
         });
       }
@@ -564,7 +698,8 @@ export class QuizEngine {
       totalSeconds,
       avgSecondsPerQ,
       topicStats,
-      unansweredCount: this.questions.length - Object.keys(this.userAnswers).filter(k => this.userAnswers[k]?.value != null).length,
+      answeredCount,
+      unansweredCount: Math.max(0, this.questions.length - answeredCount),
       flaggedCount: this.flags.size
     };
 
@@ -572,14 +707,17 @@ export class QuizEngine {
   }
 
   next() {
-    this.index++;
-    this.answered = Boolean(this.userAnswers[this.index]);
-    if (this.index >= this.total) {
-      if (this.studyMode !== "exam") {
-        this.finished = true;
+    if (this.index + 1 >= this.total) {
+      if (this.studyMode === "exam") {
+        // Giữ nguyên index hợp lệ ở câu cuối khi người dùng hủy nộp bài
+        return false;
       }
+      this.index = this.total;
+      this.finished = true;
       return false;
     }
+    this.index++;
+    this.answered = Boolean(this.userAnswers[this.index]);
     return true;
   }
 

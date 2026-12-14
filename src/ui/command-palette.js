@@ -1,10 +1,12 @@
 // Command Palette (Ctrl+K / Cmd+K) — trung tâm điều khiển & tìm kiếm tức thì phong cách Raycast / Linear.
 import { getState, setTheme } from "../core/store.js";
 import { importantCount } from "../core/flags.js";
+import { dueEntries } from "../core/srs.js";
 import { isSoundEnabled, setSoundEnabled } from "./sound.js";
 import { showTab } from "./router.js";
 import { iconSvg } from "./icons.js";
 import { toast } from "./toast.js";
+import { escapeHtml } from "./util.js";
 
 let modalEl = null;
 let inputEl = null;
@@ -34,8 +36,14 @@ export function initCommandPalette(hooks = {}) {
       return;
     }
 
-    // Alt+1..4 chuyển nhanh giữa 4 tab chính khi không ở trong phòng thi
-    if (e.altKey && !document.body.classList.contains("in-overlay")) {
+    // Alt+1..4 chuyển nhanh giữa 4 tab chính khi không ở trong phòng thi hoặc modal/sheet
+    if (
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !document.body.classList.contains("in-overlay") &&
+      !document.querySelector(".modal-overlay.open, .sheet-overlay.open")
+    ) {
       const tabMap = {
         "1": "homeScreen",
         "2": "libraryScreen",
@@ -137,6 +145,8 @@ function buildItems(query) {
   const q = query.toLowerCase();
   const quizzes = getState().quizzes || [];
   const imp = importantCount();
+  const due = dueEntries().length;
+  const currentTheme = document.documentElement.dataset.theme || getState().theme || "dark";
   const items = [];
 
   // 1. Danh sách bộ đề khớp tìm kiếm
@@ -164,6 +174,18 @@ function buildItems(query) {
       keywords: "on nhanh 10 cau quick start",
       action: () => hooksRef.onQuick && hooksRef.onQuick(10)
     },
+    ...(due > 0
+      ? [
+          {
+            group: "Ôn tập thông minh",
+            icon: "RotateCw",
+            title: `Ôn câu yếu đến hạn SRS (${due} câu)`,
+            meta: "SRS Due",
+            keywords: "on cau yeu den han srs leitner lap lai ngat quang",
+            action: () => hooksRef.onReviewDue && hooksRef.onReviewDue()
+          }
+        ]
+      : []),
     ...(imp > 0
       ? [
           {
@@ -221,12 +243,13 @@ function buildItems(query) {
     },
     {
       group: "Cài đặt nhanh",
-      icon: getState().theme === "dark" ? "Sun" : "Moon",
-      title: `Chuyển sang Giao diện ${getState().theme === "dark" ? "Sáng (Paper)" : "Tối (Obsidian)"}`,
+      icon: currentTheme === "dark" ? "Sun" : "Moon",
+      title: `Chuyển sang Giao diện ${currentTheme === "dark" ? "Sáng (Paper)" : "Tối (Obsidian)"}`,
       meta: "Theme",
       keywords: "giao dien sang toi dark light theme",
       action: () => {
-        const next = getState().theme === "dark" ? "light" : "dark";
+        const cur = document.documentElement.dataset.theme || getState().theme || "dark";
+        const next = cur === "dark" ? "light" : "dark";
         setTheme(next);
         toast(`Đã chuyển sang giao diện ${next === "dark" ? "Tối" : "Sáng"}.`, { duration: 1400 });
       }
@@ -261,7 +284,7 @@ function renderList(query) {
   listEl.innerHTML = "";
 
   if (currentItems.length === 0) {
-    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy bộ đề hoặc lệnh nào khớp với "${query}".</div>`;
+    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy bộ đề hoặc lệnh nào khớp với "${escapeHtml(query)}".</div>`;
     return;
   }
 

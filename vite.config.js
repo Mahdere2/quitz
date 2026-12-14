@@ -8,17 +8,17 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icons/apple-touch-icon.png"],
       manifest: {
-        name: "Quitz - Ôn tập cùng JSON",
+        name: "Quitz Studio — Ôn tập & Khảo thí Thông minh",
         short_name: "Quitz",
         description:
-          "Tải lên file JSON để tạo quiz ôn tập trắc nghiệm & tự luận. Hoạt động offline, lưu trữ cloud qua Firebase.",
+          "Không gian ôn tập & khảo thí thông minh: Spaced Repetition, Đề THPT 2026, Reading Split-Screen, Flashcard 3D. Hoạt động offline & đồng bộ Cloud.",
         lang: "vi",
         start_url: "./",
         scope: "./",
         display: "standalone",
         orientation: "portrait",
-        background_color: "#1a1a2e",
-        theme_color: "#1a1a2e",
+        background_color: "#07090E",
+        theme_color: "#07090E",
         icons: [
           {
             src: "icons/icon-192.png",

@@ -2,6 +2,8 @@
 import { getState, removeQuiz, restoreQuiz, getQuizIndex, subscribe, updateQuiz } from "../../core/store.js";
 import { isCloudAvailable, saveQuizToCloud, deleteCloudQuiz } from "../../core/storage/cloud.js";
 import { getAttemptsForQuiz } from "../../core/storage/local.js";
+import { serializeQuizForExport } from "../../core/quiz-parser.js";
+import { SAMPLE_DECKS } from "../../core/sample-decks.js";
 import { shareQuiz } from "../../core/share.js";
 import { loadAllSampleDecks } from "./home.js";
 import { iconSvg } from "../icons.js";
@@ -34,6 +36,17 @@ export function initLibraryView({ onStart }) {
 
   document.getElementById("emptySampleBtn")?.addEventListener("click", () => {
     loadAllSampleDecks();
+  });
+
+  document.getElementById("resetLibraryFiltersBtn")?.addEventListener("click", () => {
+    currentSearch = "";
+    currentFilter = "all";
+    const si = document.getElementById("librarySearch");
+    if (si) si.value = "";
+    document.querySelectorAll("#libraryFilters .filter-chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.filter === "all");
+    });
+    renderLibrary(startCallback);
   });
 
   // Tìm kiếm tức thì
@@ -110,13 +123,24 @@ function renderLibrary(onStart) {
   const allQuizzes = getState().quizzes;
   const list = document.getElementById("filesList");
   const emptyState = document.getElementById("emptyState");
+  const noSearchResults = document.getElementById("noSearchResults");
   if (!list || !emptyState) return;
 
-  // Cập nhật badge trên sidebar
+  // Cập nhật badge trên sidebar & nút nạp đề mẫu
   const sidebarBadge = document.getElementById("sidebarLibBadge");
+  const sidebarKbd = document.getElementById("sidebarLibKbd");
   if (sidebarBadge) {
     sidebarBadge.textContent = allQuizzes.length;
     sidebarBadge.hidden = allQuizzes.length === 0;
+  }
+  if (sidebarKbd) {
+    sidebarKbd.hidden = allQuizzes.length > 0;
+  }
+
+  const existingNames = new Set(allQuizzes.map((q) => q.fileName));
+  const loadSamplesBtn = document.getElementById("loadSampleDecksBtn");
+  if (loadSamplesBtn) {
+    loadSamplesBtn.hidden = SAMPLE_DECKS.every((s) => existingNames.has(s.title));
   }
 
   // Lọc theo từ khóa tìm kiếm và loại đề
@@ -151,20 +175,23 @@ function renderLibrary(onStart) {
       allQuizzes.length > 0 ? `${filtered.length}/${allQuizzes.length} bộ đề` : "0 bộ đề";
   }
 
-  emptyState.hidden = filtered.length > 0;
+  emptyState.hidden = allQuizzes.length > 0;
+  if (noSearchResults) {
+    noSearchResults.hidden = !(allQuizzes.length > 0 && filtered.length === 0);
+  }
+
   list.innerHTML = "";
   list.classList.toggle("grid-view", currentView === "grid");
   list.classList.toggle("list-view", currentView === "list");
 
   filtered.forEach((quiz) => {
-    const row = document.createElement("div");
+    const row = document.createElement("article");
     row.className = "quiz-row";
-    row.setAttribute("role", "button");
     row.tabIndex = 0;
 
-    const topicCount = quiz.topics ? Object.keys(quiz.topics).length : 1;
+    const topicCount = Array.isArray(quiz.topics) && quiz.topics.length > 0 ? quiz.topics.length : 1;
     const attempts = getAttemptsForQuiz(quiz.id);
-    const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
+    const lastAttempt = attempts.length > 0 ? attempts[0] : null;
     const typeLabel = getTypeLabel(quiz.quizType);
 
     row.innerHTML = `
@@ -181,7 +208,7 @@ function renderLibrary(onStart) {
         </button>
       </div>
       <div class="quiz-row-info">
-        <div class="quiz-row-name">${escapeHtml(quiz.fileName)}</div>
+        <h3 class="quiz-row-name">${escapeHtml(quiz.fileName)}</h3>
         <div class="quiz-row-sub">${escapeHtml(quiz.mainTopic || `${topicCount} chủ đề học tập`)}</div>
       </div>
       <div class="quiz-row-footer">
@@ -205,8 +232,12 @@ function renderLibrary(onStart) {
     });
 
     const start = () => onStart(quiz);
-    row.addEventListener("click", start);
+    row.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      start();
+    });
     row.addEventListener("keydown", (e) => {
+      if (e.target.closest("button")) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         start();
@@ -302,11 +333,7 @@ async function deleteQuiz(quiz) {
 }
 
 function exportQuiz(quiz) {
-  const payload = {
-    type: quiz.quizType,
-    topic: quiz.mainTopic,
-    questions: quiz.questions
-  };
+  const payload = serializeQuizForExport(quiz);
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

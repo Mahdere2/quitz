@@ -72,9 +72,16 @@ export function initCreateView() {
 
   setupFileInput();
   setupAiModal();
-  setupAiGeneratorModal();
   setupCreateModal();
   setupGlobalPaste();
+  updateLiveParsePreview("");
+}
+
+function getDefaultParseHint() {
+  const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  return isTouch
+    ? "Dán JSON hoặc văn bản câu hỏi vào ô trên, hoặc chọn file bên dưới để nhận diện tự động."
+    : "Mẹo: Nhấn <kbd>Ctrl + V</kbd> ở bất kỳ đâu để dán &amp; nhận diện tự động.";
 }
 
 function updateLiveParsePreview(rawText) {
@@ -84,30 +91,65 @@ function updateLiveParsePreview(rawText) {
   const text = (rawText || "").trim();
   if (!text) {
     badge.className = "live-parse-bar";
-    badge.innerHTML = `<span class="lp-dot"></span><span class="lp-text">Mẹo: Nhấn <kbd>Ctrl + V</kbd> ở bất kỳ đâu để dán &amp; nhận diện tự động.</span>`;
+    badge.innerHTML = `<span class="lp-dot"></span><span class="lp-text">${getDefaultParseHint()}</span>`;
     return;
   }
 
   let parsed = null;
+  let backupCount = 0;
   try {
     const data = JSON.parse(text);
-    parsed = parseQuizData(data, "Preview");
+    if (data && Array.isArray(data.quizzes)) {
+      backupCount = data.quizzes.length;
+    } else {
+      parsed = parseQuizData(data, "Preview");
+    }
   } catch {
     parsed = parseRawTextQuiz(text, "Preview");
   }
 
-  if (!parsed && !text.startsWith("{") && !text.startsWith("[")) {
+  if (!parsed && !backupCount && !text.startsWith("{") && !text.startsWith("[")) {
     parsed = parseRawTextQuiz(text, "Preview");
   }
 
+  if (backupCount > 0) {
+    badge.className = "live-parse-bar is-valid";
+    badge.innerHTML = `<span class="lp-dot"></span><span class="lp-text">✓ Nhận diện file sao lưu Quitz Backup (<strong>${backupCount} bộ đề</strong>) — Sẵn sàng khôi phục!</span>`;
+    return;
+  }
+
   if (parsed && parsed.questions && parsed.questions.length > 0) {
-    const topicCount = parsed.topics ? Object.keys(parsed.topics).length : 1;
+    const topicCount = Array.isArray(parsed.topics) && parsed.topics.length > 0 ? parsed.topics.length : 1;
     badge.className = "live-parse-bar is-valid";
     badge.innerHTML = `<span class="lp-dot"></span><span class="lp-text">✓ Đã nhận diện <strong>${parsed.questions.length} câu hỏi</strong> (${topicCount} chủ đề) — Sẵn sàng tạo đề!</span>`;
   } else {
     badge.className = "live-parse-bar is-warn";
     badge.innerHTML = `<span class="lp-dot"></span><span class="lp-text">Chưa nhận diện được cấu trúc câu hỏi hợp lệ. Kiểm tra lại JSON hoặc văn bản.</span>`;
   }
+}
+
+/** Khôi phục danh sách bộ đề từ file sao lưu Quitz Backup hoặc JSON đơn */
+export function importBackupData(rawData) {
+  let imported = 0;
+  const list = Array.isArray(rawData?.quizzes) ? rawData.quizzes : [rawData];
+  const baseTs = Date.now();
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || typeof item !== "object") continue;
+    const name = item.fileName || item.topic || item.mainTopic || `Bộ đề khôi phục ${i + 1}`;
+    const parsed = parseQuizData(item, name);
+    if (!parsed || !parsed.questions?.length) continue;
+    addQuiz({
+      ...parsed,
+      fileName: name,
+      id: item.id || genId(),
+      createdAt: item.createdAt || baseTs + i,
+      settings: item.settings || { icon: defaultIconFor(parsed), timer: { enabled: false } }
+    });
+    imported++;
+  }
+  return imported;
 }
 
 /** Import trực tiếp (không qua modal) — dùng cho link chia sẻ */
@@ -142,6 +184,19 @@ function tryParseTextAndOpen(rawText, suggestedName) {
   // Thử parse JSON trước
   try {
     const data = JSON.parse(text);
+    if (data && Array.isArray(data.quizzes)) {
+      const restored = importBackupData(data);
+      if (restored > 0) {
+        const ta = document.getElementById("jsonTextarea");
+        if (ta) {
+          ta.value = "";
+          updateLiveParsePreview("");
+        }
+        toastSuccess(`Đã khôi phục ${restored} bộ đề từ dữ liệu sao lưu!`);
+        showTab("libraryScreen");
+        return;
+      }
+    }
     parsed = parseQuizData(data, suggestedName);
   } catch {
     // Nếu không phải JSON hợp lệ -> kích hoạt Universal Smart Raw Text Parser
@@ -184,7 +239,12 @@ function setupFileInput() {
 }
 
 async function handleFiles(files) {
-  for (const file of files) {
+  const fileList = Array.from(files || []);
+  if (fileList.length === 0) return;
+
+  // Nếu chỉ chọn 1 file và không phải file backup nhiều đề → mở modal tùy chỉnh tên/icon/timer
+  if (fileList.length === 1) {
+    const file = fileList[0];
     try {
       const text = await file.text();
       const baseName = file.name.replace(/\.(json|txt|md)$/i, "");
@@ -192,6 +252,16 @@ async function handleFiles(files) {
 
       try {
         const data = JSON.parse(text);
+        if (data && Array.isArray(data.quizzes)) {
+          const restored = importBackupData(data);
+          if (restored > 0) {
+            toastSuccess(`Đã khôi phục ${restored} bộ đề từ "${file.name}"!`);
+            showTab("libraryScreen");
+          } else {
+            toastError(`File sao lưu "${file.name}" không có bộ đề hợp lệ.`);
+          }
+          return;
+        }
         parsed = parseQuizData(data, baseName);
       } catch {
         parsed = parseRawTextQuiz(text, baseName);
@@ -199,13 +269,71 @@ async function handleFiles(files) {
 
       if (!parsed) {
         toastError(`Không tìm thấy câu hỏi trong ${file.name}.`);
-        continue;
+        return;
       }
       toastSuccess(`Đã nhận diện ${parsed.questions.length} câu hỏi từ "${file.name}".`);
       openCreateModal(parsed);
     } catch (error) {
       toastError(`Lỗi đọc file ${file.name}: ${error.message}`);
     }
+    return;
+  }
+
+  // Chọn nhiều file cùng lúc → nhập hàng loạt không ghi đè modal
+  let importedCount = 0;
+  let failedFiles = 0;
+  const baseTs = Date.now();
+
+  for (let i = 0; i < fileList.length; i++) {
+    const file = fileList[i];
+    try {
+      const text = await file.text();
+      const baseName = file.name.replace(/\.(json|txt|md)$/i, "");
+      let parsed = null;
+
+      try {
+        const data = JSON.parse(text);
+        if (data && Array.isArray(data.quizzes)) {
+          importedCount += importBackupData(data);
+          continue;
+        }
+        parsed = parseQuizData(data, baseName);
+      } catch {
+        parsed = parseRawTextQuiz(text, baseName);
+      }
+
+      if (!parsed) {
+        failedFiles++;
+        continue;
+      }
+
+      const finalName =
+        parsed.mainTopic && parsed.mainTopic !== parsed.fileName
+          ? parsed.mainTopic
+          : baseName;
+
+      addQuiz({
+        ...parsed,
+        fileName: finalName.replace(/\.json$/i, ""),
+        id: genId(),
+        createdAt: baseTs + i,
+        settings: { icon: defaultIconFor(parsed), timer: { enabled: false } }
+      });
+      importedCount++;
+    } catch {
+      failedFiles++;
+    }
+  }
+
+  if (importedCount > 0) {
+    toastSuccess(
+      failedFiles > 0
+        ? `Đã nhập ${importedCount} bộ đề (${failedFiles} file không hợp lệ).`
+        : `Đã nhập thành công ${importedCount} bộ đề vào Thư viện!`
+    );
+    showTab("libraryScreen");
+  } else {
+    toastError("Không tìm thấy bộ đề hợp lệ trong các file đã chọn.");
   }
 }
 
@@ -317,6 +445,11 @@ function setupCreateModal() {
   modal?.addEventListener("click", (e) => {
     if (e.target === modal) closeCreateModal();
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modal?.classList.contains("open")) {
+      closeCreateModal();
+    }
+  });
 
   // Timer toggle
   document.getElementById("timerToggle")?.addEventListener("change", (e) => {
@@ -413,6 +546,11 @@ function setupAiModal() {
   modal?.addEventListener("click", (e) => {
     if (e.target === modal) modal.classList.remove("open");
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modal?.classList.contains("open")) {
+      modal.classList.remove("open");
+    }
+  });
 
   const PROMPT_MAP = {
     master: { contentId: "promptMaster", boxId: "promptBoxMaster", btnTextId: "copyBtnTextMaster" },
@@ -465,184 +603,5 @@ function copyPrompt(type, map) {
       toastSuccess("Đã sao chép prompt AI vào Clipboard.");
     })
     .catch(() => toastError("Không thể copy tự động. Hãy bôi đen và copy thủ công."));
-}
-
-// ---------- Modal AI Studio Generator (Tạo đề trực tiếp / Smart Prompt) ----------
-function setupAiGeneratorModal() {
-  const modal = document.getElementById("aiGeneratorModal");
-  if (!modal) return;
-
-  const openBtn = document.getElementById("openAiGeneratorBtn");
-  const closeBtn = document.getElementById("aiGeneratorClose");
-  const keyInput = document.getElementById("aiApiKeyInput");
-  const topicInput = document.getElementById("aiTopicInput");
-  const submitBtn = document.getElementById("aiGenerateSubmitBtn");
-  const statusEl = document.getElementById("aiGeneratorStatus");
-  const statusText = document.getElementById("aiStatusText");
-  const errorEl = document.getElementById("aiGeneratorError");
-
-  let aiCount = 10;
-  let aiType = "mixed";
-  let aiDiff = "medium";
-
-  try {
-    const savedKey = localStorage.getItem("quitz_gemini_api_key");
-    if (savedKey && keyInput) keyInput.value = savedKey;
-  } catch {}
-
-  openBtn?.addEventListener("click", () => {
-    if (errorEl) errorEl.hidden = true;
-    modal.classList.add("open");
-    setTimeout(() => topicInput?.focus(), 80);
-  });
-
-  closeBtn?.addEventListener("click", () => modal.classList.remove("open"));
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) modal.classList.remove("open");
-  });
-
-  const bindSeg = (id, setter) => {
-    document.querySelectorAll(`#${id} .seg-btn`).forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(`#${id} .seg-btn`).forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        setter(btn);
-      });
-    });
-  };
-
-  bindSeg("aiCountSeg", (btn) => {
-    aiCount = Number(btn.dataset.count) || 10;
-  });
-  bindSeg("aiTypeSeg", (btn) => {
-    aiType = btn.dataset.type || "mixed";
-  });
-  bindSeg("aiDifficultySeg", (btn) => {
-    aiDiff = btn.dataset.diff || "medium";
-  });
-
-  submitBtn?.addEventListener("click", async () => {
-    const topic = (topicInput?.value || "").trim();
-    if (!topic) {
-      if (errorEl) {
-        errorEl.textContent = "Vui lòng nhập chủ đề hoặc dán nội dung bài học.";
-        errorEl.hidden = false;
-      }
-      topicInput?.focus();
-      return;
-    }
-
-    if (errorEl) errorEl.hidden = true;
-    const apiKey = (keyInput?.value || "").trim();
-
-    if (apiKey) {
-      try {
-        localStorage.setItem("quitz_gemini_api_key", apiKey);
-      } catch {}
-
-      submitBtn.disabled = true;
-      if (statusEl) statusEl.hidden = false;
-      if (statusText) statusText.textContent = `AI đang biên soạn ${aiCount} câu hỏi về "${topic.slice(0, 32)}..."`;
-
-      try {
-        const prompt = buildCustomAiPrompt(topic, aiCount, aiType, aiDiff);
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.4, responseMimeType: "application/json" }
-            })
-          }
-        );
-        if (!res.ok) {
-          throw new Error(`API trả về mã lỗi ${res.status}`);
-        }
-        const json = await res.json();
-        const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-        const data = JSON.parse(cleaned);
-        const parsed = parseQuizData(data, topic.slice(0, 40));
-        if (!parsed) throw new Error("Dữ liệu AI trả về không đúng cấu trúc câu hỏi.");
-
-        modal.classList.remove("open");
-        toastSuccess(`AI đã tạo thành công ${parsed.questions.length} câu hỏi!`);
-        openCreateModal(parsed);
-      } catch (err) {
-        if (errorEl) {
-          errorEl.textContent = `Lỗi gọi Gemini API: ${err.message}. Đã tự động copy Prompt thông minh vào Clipboard để bạn dán sang ChatGPT/Gemini!`;
-          errorEl.hidden = false;
-        }
-        const fallbackPrompt = buildCustomAiPrompt(topic, aiCount, aiType, aiDiff);
-        navigator.clipboard?.writeText(fallbackPrompt).catch(() => {});
-      } finally {
-        submitBtn.disabled = false;
-        if (statusEl) statusEl.hidden = true;
-      }
-    } else {
-      // Chế độ không cần API Key: Tạo Prompt thông minh cá nhân hóa theo đúng chủ đề, số câu, độ khó & copy vào clipboard
-      const customPrompt = buildCustomAiPrompt(topic, aiCount, aiType, aiDiff);
-      navigator.clipboard
-        ?.writeText(customPrompt)
-        .then(() => {
-          modal.classList.remove("open");
-          toastSuccess(
-            `Đã tạo & copy Prompt AI (${aiCount} câu) cho chủ đề của bạn! Hãy dán vào ChatGPT/Gemini rồi copy JSON trả về vào ô nhập.`,
-            { duration: 3800 }
-          );
-        })
-        .catch(() => {
-          if (errorEl) {
-            errorEl.textContent = "Hãy nhập Gemini API Key hoặc mở Thư viện Prompt để copy thủ công.";
-            errorEl.hidden = false;
-          }
-        });
-    }
-  });
-}
-
-function buildCustomAiPrompt(topic, count, type, diff) {
-  const diffLabel =
-    diff === "easy"
-      ? "Cơ bản & Nhận biết - Thông hiểu"
-      : diff === "hard"
-      ? "Vận dụng & Vận dụng cao (Phân loại sâu)"
-      : "Cân bằng từ Thông hiểu đến Vận dụng";
-
-  const typeInstruction =
-    type === "multiple_choice"
-      ? "Tất cả câu hỏi đều thuộc dạng Trắc nghiệm 4 lựa chọn (type: 'multiple_choice')."
-      : type === "thpt2026"
-      ? "Kết hợp chuẩn cấu trúc THPT 2026 gồm Trắc nghiệm 4 lựa chọn (multiple_choice), Đúng/Sai 4 mệnh đề (true_false) và Trả lời ngắn (short_answer)."
-      : type === "reading"
-      ? "Tạo bài đọc hiểu chuyên sâu có trường 'passage' và 'passageTitle' kèm các câu hỏi đọc hiểu (multiple_choice)."
-      : "Kết hợp đa dạng Trắc nghiệm (multiple_choice), Đúng/Sai (true_false), Trả lời ngắn (short_answer) và Tự luận (essay).";
-
-  return `Bạn là chuyên gia biên soạn đề khảo thí học thuật. Hãy tạo bộ đề gồm đúng ${count} câu hỏi dựa trên chủ đề/tài liệu sau:
-"""
-${topic}
-"""
-- Mức độ khó: ${diffLabel}.
-- Yêu cầu dạng câu hỏi: ${typeInstruction}
-- BẮT BUỘC trả về DUY NHẤT 1 khối JSON hợp lệ (không giải thích ngoài JSON) theo cấu trúc:
-{
-  "type": "mixed",
-  "topic": "Tên bộ đề ngắn gọn",
-  "questions": [
-    {
-      "id": 1,
-      "type": "multiple_choice",
-      "topic": "Chủ đề con",
-      "level": "thong_hieu",
-      "question": "Nội dung câu hỏi...",
-      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
-      "answer": "A. ...",
-      "hint": "Gợi ý ngắn...",
-      "explanation": "Lời giải chi tiết..."
-    }
-  ]
-}`;
 }
 

@@ -33,6 +33,13 @@
           </div>
         </div>
 
+        <button type="button" class="cmd-trigger-btn" data-open-cmd
+          aria-label="Tìm kiếm nhanh và bảng lệnh (Ctrl+K)" title="Tìm kiếm nhanh &amp; Bảng lệnh (Ctrl + K)">
+          <i data-icon="Search" data-size="15"></i>
+          <span>Tìm đề, lệnh nhanh...</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+
         <nav class="sidebar-nav" aria-label="Menu chính">
           <button class="nav-btn sidebar-link active" data-tab="homeScreen">
             <i data-icon="Home" data-size="19"></i>
@@ -43,6 +50,7 @@
             <i data-icon="Library" data-size="19"></i>
             <span>Thư viện đề</span>
             <span class="sidebar-badge" id="sidebarLibBadge" hidden>0</span>
+            <kbd class="nav-kbd" id="sidebarLibKbd">Alt 2</kbd>
           </button>
           <button class="nav-btn sidebar-link" data-tab="createScreen">
             <i data-icon="SquarePlus" data-size="19"></i>
@@ -51,7 +59,7 @@
           </button>
           <button class="nav-btn sidebar-link" data-tab="profileScreen">
             <i data-icon="BarChart3" data-size="19"></i>
-            <span>Hồ sơ &amp; Phân tích</span>
+            <span>Hồ sơ &amp; Thống kê</span>
             <kbd class="nav-kbd">Alt 4</kbd>
           </button>
         </nav>
@@ -101,6 +109,10 @@
             <span>Quitz</span>
           </div>
           <div class="header-actions">
+            <button type="button" class="icon-btn header-cmd-btn" data-open-cmd
+              aria-label="Tìm kiếm nhanh (Ctrl+K)" title="Tìm kiếm &amp; Lệnh nhanh (Ctrl+K)">
+              <i data-icon="Search" data-size="17"></i>
+            </button>
             <button type="button" class="icon-btn header-theme-btn" id="headerThemeBtn"
               aria-label="Đổi giao diện Sáng/Tối" title="Đổi giao diện Sáng / Tối">
               <i data-icon="Sun" data-size="18"></i>
@@ -117,9 +129,8 @@
         <section class="tab-screen" id="homeScreen">
           <div class="home-top-bar">
             <div class="home-greet">
-              <div class="eyebrow-pill"><i data-icon="Sparkles" data-size="13"></i> <span>NEO-EDITORIAL STUDY STUDIO</span></div>
               <h1 id="greetTitle">Sẵn sàng ôn tập?</h1>
-              <p class="muted" id="greetSub">Mỗi ngày một chút, tiến bộ bền vững qua từng phiên học.</p>
+              <p class="muted" id="greetSub">Mỗi ngày một chút, ghi nhớ bền vững qua lặp lại ngắt quãng.</p>
             </div>
             <div class="home-top-badges">
               <button class="chip-btn streak-chip" id="streakBtn" title="Chuỗi ngày ôn tập liên tục">
@@ -160,13 +171,13 @@
               <!-- Quick Start Hero Card -->
               <div class="quick-card">
                 <div class="quick-card-top">
-                  <span class="quick-tag"><i data-icon="Zap" data-size="13"></i> PHIÊN HỌC TẬP TRUNG</span>
-                  <span class="quick-goal-pill" id="dailyGoalText">Hôm nay: 0/20 câu</span>
+                  <span class="quick-tag"><i data-icon="Zap" data-size="14"></i> Phiên học tập trung</span>
+                  <span class="quick-goal-pill" id="dailyGoalText">0 / 20 câu</span>
                 </div>
-                <h2>Hôm nay là thời điểm tuyệt vời<br />để <span class="gradient-text">nâng tầm phản xạ</span></h2>
+                <h2>Luyện phản xạ chủ động, <span class="accent-ink">ghi nhớ sâu hơn</span></h2>
                 <p class="muted" id="quickSub">Bắt đầu phiên ôn tập thông minh của bạn.</p>
 
-                <div class="daily-goal-track" title="Tiến độ mục tiêu 20 câu mỗi ngày">
+                <div class="daily-goal-track" title="Tiến độ mục tiêu mỗi ngày">
                   <div class="daily-goal-fill" id="dailyGoalFill"></div>
                 </div>
 
@@ -180,7 +191,7 @@
 
               <!-- Quick Action Modes Grid -->
               <div class="section-subhead">
-                <span>CHẾ ĐỘ ÔN TẬP NHANH</span>
+                <span>Chế độ ôn tập nhanh</span>
               </div>
               <div class="home-actions">
                 <button class="chip-btn action-tile" id="quickTenBtn">
@@ -189,6 +200,15 @@
                     <strong>Ôn nhanh 10 câu</strong>
                     <span>Trộn ngẫu nhiên mọi đề</span>
                   </div>
+                </button>
+
+                <button class="chip-btn action-tile" id="reviewDueBtn" hidden>
+                  <div class="tile-ic due"><i data-icon="RotateCw" data-size="18"></i></div>
+                  <div class="tile-body">
+                    <strong>Ôn câu yếu đến hạn</strong>
+                    <span>Lặp lại ngắt quãng SRS</span>
+                  </div>
+                  <span class="chip-count danger" id="duePill">0</span>
                 </button>
 
                 <button class="chip-btn action-tile" id="importantBtn" hidden>
@@ -211,6 +231,44 @@
             </div>
 
             <div class="home-side-col">
+              <!-- Ma trận trí nhớ Leitner 5 Hộp (SRS Memory Matrix) -->
+              <div class="bento-panel srs-panel" id="srsPanel">
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <i data-icon="Brain" data-size="17"></i>
+                    <span>Trí nhớ SRS (5 hộp Leitner)</span>
+                  </div>
+                  <span class="panel-badge" id="srsTotalBadge">0 câu</span>
+                </div>
+                <div class="srs-boxes-grid" id="srsBoxesGrid">
+                  <div class="srs-box-col">
+                    <div class="srs-bar-wrap"><div class="srs-bar-fill b1" id="srsBar1"></div></div>
+                    <strong class="srs-box-num" id="srsBox1">0</strong>
+                    <span class="srs-box-lbl">Hộp 1<small>10p</small></span>
+                  </div>
+                  <div class="srs-box-col">
+                    <div class="srs-bar-wrap"><div class="srs-bar-fill b2" id="srsBar2"></div></div>
+                    <strong class="srs-box-num" id="srsBox2">0</strong>
+                    <span class="srs-box-lbl">Hộp 2<small>1 ngày</small></span>
+                  </div>
+                  <div class="srs-box-col">
+                    <div class="srs-bar-wrap"><div class="srs-bar-fill b3" id="srsBar3"></div></div>
+                    <strong class="srs-box-num" id="srsBox3">0</strong>
+                    <span class="srs-box-lbl">Hộp 3<small>3 ngày</small></span>
+                  </div>
+                  <div class="srs-box-col">
+                    <div class="srs-bar-wrap"><div class="srs-bar-fill b4" id="srsBar4"></div></div>
+                    <strong class="srs-box-num" id="srsBox4">0</strong>
+                    <span class="srs-box-lbl">Hộp 4<small>7 ngày</small></span>
+                  </div>
+                  <div class="srs-box-col">
+                    <div class="srs-bar-wrap"><div class="srs-bar-fill b5" id="srsBar5"></div></div>
+                    <strong class="srs-box-num" id="srsBox5">0</strong>
+                    <span class="srs-box-lbl">Hộp 5<small>Thuộc</small></span>
+                  </div>
+                </div>
+              </div>
+
               <!-- Khám phá nhanh / Bộ đề mẫu tích hợp -->
               <div class="bento-panel starter-panel">
                 <div class="panel-head">
@@ -274,6 +332,7 @@
               <button class="filter-chip" data-filter="thpt2026">Đề THPT 2026</button>
               <button class="filter-chip" data-filter="short_answer">Trả lời ngắn</button>
               <button class="filter-chip" data-filter="essay">Tự luận</button>
+              <button class="filter-chip" data-filter="flashcard">Flashcard</button>
             </div>
           </div>
 
@@ -286,6 +345,17 @@
                   data-size="17"></i> Tạo bộ đề đầu tiên</button>
               <button class="ghost-btn compact-btn" id="emptySampleBtn" type="button"><i data-icon="Sparkles"
                   data-size="17"></i> Thử 3 bộ đề mẫu</button>
+            </div>
+          </div>
+
+          <div id="noSearchResults" class="empty-state" hidden>
+            <div class="empty-icon-ring"><i data-icon="Search" data-size="32"></i></div>
+            <h3>Không tìm thấy bộ đề phù hợp</h3>
+            <p class="muted">Thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc loại đề.</p>
+            <div class="empty-actions">
+              <button class="ghost-btn compact-btn" id="resetLibraryFiltersBtn" type="button">
+                <i data-icon="RotateCw" data-size="16"></i> Xóa bộ lọc
+              </button>
             </div>
           </div>
 
@@ -353,17 +423,16 @@
                 <div class="file-drop-ic"><i data-icon="Upload" data-size="24"></i></div>
                 <div class="file-drop-text">
                   <strong>Kéo thả hoặc chọn file .JSON, .TXT, .MD</strong>
-                  <span>Hỗ trợ tải lên nhiều file cùng lúc</span>
+                  <span>Hỗ trợ nhập nhiều bộ đề hoặc file sao lưu Quitz Backup</span>
                 </div>
-                <input type="file" id="fileInput" accept=".json,.txt,.md" multiple />
               </button>
+              <input type="file" id="fileInput" accept=".json,.txt,.md" multiple hidden />
             </div>
 
             <!-- Cột phải: AI Prompt Studio & Hướng dẫn cấu trúc -->
             <div class="create-guide-col">
               <div class="ai-studio-card">
-                <div class="ai-card-badge"><i data-icon="Sparkles" data-size="13"></i> <span>AI PROMPT ENGINE</span></div>
-                <h3>Biến mọi tài liệu PDF, Word, Ảnh chụp thành đề thi tương tác</h3>
+                <h3 class="ai-studio-heading"><i data-icon="Sparkles" data-size="18"></i> Biến PDF, Word, Ảnh chụp thành đề thi tương tác</h3>
                 <p class="muted">Sử dụng bộ Master Prompt tối ưu cho Gemini 2.5 Pro &amp; ChatGPT để bóc tách 100% câu hỏi, công thức và lời giải chi tiết.</p>
 
                 <div class="ai-steps">
@@ -482,23 +551,23 @@
                   </div>
                 </div>
                 <div class="settings-row">
-                  <span class="row-label"><i data-icon="Volume2" data-size="18"></i> Âm thanh phản hồi &amp; Haptic</span>
-                  <label class="switch">
-                    <input type="checkbox" id="soundToggle" checked />
+                  <label class="row-label" for="soundToggle"><i data-icon="Volume2" data-size="18"></i> Âm thanh phản hồi &amp; Haptic</label>
+                  <label class="switch" for="soundToggle">
+                    <input type="checkbox" id="soundToggle" name="soundToggle" checked />
                     <span class="slider"></span>
                   </label>
                 </div>
                 <div class="settings-row">
-                  <span class="row-label"><i data-icon="Moon" data-size="18"></i> Giao diện tối (Obsidian Studio)</span>
-                  <label class="switch">
-                    <input type="checkbox" id="themeToggle" checked />
+                  <label class="row-label" for="themeToggle"><i data-icon="Moon" data-size="18"></i> Giao diện tối (Obsidian)</label>
+                  <label class="switch" for="themeToggle">
+                    <input type="checkbox" id="themeToggle" name="themeToggle" checked />
                     <span class="slider"></span>
                   </label>
                 </div>
                 <div class="settings-row">
-                  <span class="row-label"><i data-icon="Zap" data-size="18"></i> Chế độ máy nhẹ (Tiết kiệm pin 60fps)</span>
-                  <label class="switch">
-                    <input type="checkbox" id="ecoModeToggle" />
+                  <label class="row-label" for="ecoModeToggle"><i data-icon="Zap" data-size="18"></i> Chế độ máy nhẹ (60fps tiết kiệm pin)</label>
+                  <label class="switch" for="ecoModeToggle">
+                    <input type="checkbox" id="ecoModeToggle" name="ecoModeToggle" />
                     <span class="slider"></span>
                   </label>
                 </div>
@@ -506,7 +575,12 @@
                   <span class="row-label"><i data-icon="Download" data-size="18"></i> Sao lưu toàn bộ thư viện (.JSON)</span>
                   <i data-icon="ChevronRight" data-size="18"></i>
                 </button>
-                <button class="settings-row btn-row" id="installBtn" hidden>
+                <button class="settings-row btn-row" id="importBackupBtn" type="button">
+                  <span class="row-label"><i data-icon="Upload" data-size="18"></i> Khôi phục từ file Sao lưu (.JSON)</span>
+                  <i data-icon="ChevronRight" data-size="18"></i>
+                </button>
+                <input type="file" id="backupFileInput" accept=".json" hidden />
+                <button class="settings-row btn-row" id="installBtn" type="button" hidden>
                   <span class="row-label"><i data-icon="Smartphone" data-size="18"></i> Cài đặt ứng dụng (PWA Offline)</span>
                   <i data-icon="ChevronRight" data-size="18"></i>
                 </button>
@@ -562,13 +636,11 @@
               <i data-icon="ChevronLeft" data-size="20"></i>
             </button>
             <div class="overlay-title-wrap">
-              <span class="overlay-eyebrow">THIẾT LẬP PHIÊN HỌC</span>
               <h1 id="subjectTitle"></h1>
             </div>
-            <span class="spacer"></span>
           </div>
 
-          <div class="topic-launchpad-grid">
+          <div class="topic-launchpad-grid" id="topicLaunchpadGrid">
             <!-- Cột cấu hình bên trái -->
             <div class="topic-config-card">
               <div class="topic-control-group">
@@ -657,11 +729,6 @@
                 <span id="timerText">0:30</span>
               </span>
 
-              <div class="font-resizer" id="fontResizer" role="group" aria-label="Cỡ chữ">
-                <button id="fontDecBtn" class="font-btn" title="Cỡ chữ nhỏ hơn" aria-label="Giảm cỡ chữ">A-</button>
-                <button id="fontIncBtn" class="font-btn" title="Cỡ chữ lớn hơn" aria-label="Tăng cỡ chữ">A+</button>
-              </div>
-
               <div class="tool-cluster tool-cluster-primary">
                 <button class="icon-btn" id="flagBtn" aria-label="Gắn cờ phân vân"
                   title="Gắn cờ câu hỏi phân vân (Phím F)">
@@ -671,26 +738,30 @@
                   title="Lưu câu quan trọng (Phím B)">
                   <i data-icon="Bookmark" data-size="17"></i>
                 </button>
-                <button class="icon-btn" id="paletteToggleBtn" aria-label="Bảng câu hỏi"
+                <button class="icon-btn palette-top-btn" id="paletteToggleBtn" aria-label="Bảng câu hỏi"
                   title="Bảng danh sách câu hỏi (Phím P)">
                   <i data-icon="LayoutGrid" data-size="17"></i>
                 </button>
               </div>
 
               <div class="tool-cluster tool-cluster-secondary" id="quizToolsSecondary">
-                <button class="icon-btn" id="scratchpadToggleBtn" aria-label="Giấy nháp"
+                <div class="font-resizer" id="fontResizer" role="group" aria-label="Cỡ chữ">
+                  <button type="button" id="fontDecBtn" class="font-btn" title="Cỡ chữ nhỏ hơn" aria-label="Giảm cỡ chữ">A-</button>
+                  <button type="button" id="fontIncBtn" class="font-btn" title="Cỡ chữ lớn hơn" aria-label="Tăng cỡ chữ">A+</button>
+                </div>
+                <button type="button" class="icon-btn" id="scratchpadToggleBtn" aria-label="Giấy nháp"
                   title="Giấy nháp điện tử (Phím S)">
                   <i data-icon="PenTool" data-size="17"></i>
                 </button>
-                <button class="icon-btn" id="quizSoundBtn" aria-label="Bật/tắt âm thanh"
+                <button type="button" class="icon-btn" id="quizSoundBtn" aria-label="Bật/tắt âm thanh"
                   title="Âm thanh hiệu ứng (Phím M)">
                   <i data-icon="Volume2" data-size="17"></i>
                 </button>
-                <button class="icon-btn" id="perfToggleBtn" aria-label="Chế độ máy nhẹ"
+                <button type="button" class="icon-btn" id="perfToggleBtn" aria-label="Chế độ máy nhẹ"
                   title="Chế độ máy nhẹ (Tiết kiệm pin &amp; 60fps)">
                   <i data-icon="Zap" data-size="17"></i>
                 </button>
-                <button class="icon-btn" id="fullscreenToggleBtn" aria-label="Toàn màn hình"
+                <button type="button" class="icon-btn" id="fullscreenToggleBtn" aria-label="Toàn màn hình"
                   title="Chế độ tập trung toàn màn hình (Phím Z)">
                   <i data-icon="Maximize2" data-size="17"></i>
                 </button>
@@ -710,7 +781,7 @@
           </div>
 
           <!-- Bố cục Workstation: Khu vực câu hỏi chính + Bảng điều hướng trực tiếp trên Desktop -->
-          <div class="quiz-workstation-layout">
+          <div class="quiz-workstation-layout" id="quizWorkstationLayout">
             <div class="quiz-main-stage">
               <div class="question-card" id="questionCard">
                 <div class="q-meta">
@@ -772,11 +843,6 @@
                   </div>
 
                   <div class="q-normal-view" id="qNormalView">
-                    <button class="passage-peek-banner" id="passagePeekBanner" type="button" hidden>
-                      <span class="peek-title"><i data-icon="BookOpen" data-size="15"></i> Có bài đọc ngữ cảnh đi
-                        kèm</span>
-                      <span class="peek-cta">Đọc văn bản ↗</span>
-                    </button>
                     <div class="q-text" id="questionText"></div>
                     <div class="options-container" id="optionsContainer"></div>
                     <!-- Thẻ gợi ý / giải thích -->
@@ -839,7 +905,7 @@
 
                 <div class="dock-shortcuts">
                   <div class="ds-title"><i data-icon="Keyboard" data-size="13"></i> Phím tắt nhanh</div>
-                  <div class="ds-grid">
+                  <div class="ds-grid" id="dockShortcutsGrid">
                     <span><kbd>A-D</kbd> Chọn</span>
                     <span><kbd>Enter</kbd> Tiếp</span>
                     <span><kbd>←/→</kbd> Chuyển</span>
@@ -930,18 +996,16 @@
             <!-- Khu vực xem lại chi tiết câu sai & lời giải -->
             <div class="result-review-sections">
               <div class="wrong-section" id="wrongAnswersSection" hidden>
-                <button class="wrong-header" id="wrongAnswersHeader">
-                  <span class="wh-title"><i data-icon="CircleX" data-size="18"></i> Phân tích các câu cần khắc phục
-                    (<span id="wrongCount">0</span> câu)</span>
+                <button class="wrong-header" id="wrongAnswersHeader" type="button">
+                  <span class="wh-title"><i data-icon="CircleX" data-size="18"></i> <span>Phân tích các câu cần khắc phục (<span id="wrongCount">0</span> câu)</span></span>
                   <i data-icon="ChevronRight" data-size="18"></i>
                 </button>
                 <div class="wrong-list" id="wrongAnswersList"></div>
               </div>
 
               <div class="wrong-section" id="solutionSection" hidden>
-                <button class="wrong-header" id="solutionHeader">
-                  <span class="wh-title"><i data-icon="BookOpen" data-size="18"></i> Toàn bộ đáp án &amp; lời giải chi
-                    tiết từng câu</span>
+                <button class="wrong-header" id="solutionHeader" type="button">
+                  <span class="wh-title"><i data-icon="BookOpen" data-size="18"></i> <span>Toàn bộ đáp án &amp; lời giải chi tiết từng câu</span></span>
                   <i data-icon="ChevronRight" data-size="18"></i>
                 </button>
                 <div class="wrong-list" id="solutionList"></div>
@@ -982,9 +1046,9 @@
 
       <div class="timer-block">
         <div class="timer-head">
-          <span class="row-label"><i data-icon="Timer" data-size="18"></i> Đếm ngược thời gian (Timer)</span>
-          <label class="switch">
-            <input type="checkbox" id="timerToggle" />
+          <label class="row-label" for="timerToggle"><i data-icon="Timer" data-size="18"></i> Đếm ngược thời gian (Timer)</label>
+          <label class="switch" for="timerToggle">
+            <input type="checkbox" id="timerToggle" name="timerToggle" />
             <span class="slider"></span>
           </label>
         </div>
@@ -1338,10 +1402,10 @@ CẤU TRÚC CHUẨN THANG 10:
         <button type="button" id="tabSignup" class="seg-btn">Đăng ký</button>
       </div>
       <form id="authForm">
-        <input type="email" id="authEmail" class="input" placeholder="Email của bạn" autocomplete="email" />
+        <input type="email" id="authEmail" name="email" class="input" placeholder="Email của bạn" aria-label="Email của bạn" autocomplete="email" />
         <div class="password-field">
-          <input type="password" id="authPassword" class="input" placeholder="Mật khẩu (tối thiểu 6 ký tự)"
-            autocomplete="current-password" minlength="6" />
+          <input type="password" id="authPassword" name="password" class="input" placeholder="Mật khẩu (tối thiểu 6 ký tự)"
+            aria-label="Mật khẩu" autocomplete="current-password" minlength="6" />
           <button type="button" class="pw-toggle" id="pwToggle" aria-label="Hiện mật khẩu" aria-pressed="false">
             <i data-icon="Eye" data-size="18"></i>
           </button>
@@ -1390,7 +1454,7 @@ CẤU TRÚC CHUẨN THANG 10:
       <div class="modal-head">
         <h2 id="promptTitle">Đổi tên</h2>
       </div>
-      <input class="input" id="promptInput" maxlength="60" />
+      <input class="input" id="promptInput" name="promptInput" aria-label="Nhập tên" maxlength="60" />
       <div class="modal-actions">
         <button id="promptCancel" class="ghost-btn">Hủy</button>
         <button id="promptOk" class="primary-btn">Lưu</button>

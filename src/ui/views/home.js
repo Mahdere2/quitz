@@ -1,7 +1,8 @@
-// Tab Home — Trung tâm điều hành học tập (Bento Grid, Starter Decks, Daily Goal).
+// Tab Home — Trung tâm điều hành học tập (Bento Grid, SRS Leitner 5 hộp, Starter Decks, Daily Goal).
 import { addQuiz, getState, subscribe, unsyncedQuizzes, updateQuiz } from "../../core/store.js";
 import { saveQuizToCloud } from "../../core/storage/cloud.js";
 import { loadSession, clearSession, getStudyStats, getAttemptsForQuiz, genId, getDailyGoal } from "../../core/storage/local.js";
+import { dueEntries, getSrsStats } from "../../core/srs.js";
 import { importantCount } from "../../core/flags.js";
 import { parseQuizData } from "../../core/quiz-parser.js";
 import { SAMPLE_DECKS, countDeckQuestions } from "../../core/sample-decks.js";
@@ -29,7 +30,7 @@ export function loadAllSampleDecks() {
         ...parsed,
         fileName: sample.title,
         id: genId(),
-        createdAt: Date.now(),
+        createdAt: Date.now() + added,
         settings: { icon: sample.icon || "GraduationCap", timer: { enabled: false } }
       });
       if (!firstAdded) firstAdded = saved;
@@ -50,17 +51,22 @@ export function loadAllSampleDecks() {
 /**
  * @param {object} hooks
  *  - onResumeSession(): tiếp tục phiên dở (engine.restore + enterQuizScreen)
+ *  - onReviewDue(): ôn các câu yếu đến hạn SRS
  *  - onImportant(): ôn câu quan trọng (bookmark)
  *  - onQuick(n): ôn nhanh n câu
  *  - onStartQuiz(quiz): mở màn chọn chủ đề của bộ đề
  */
-export function initHomeView({ onResumeSession, onImportant, onQuick, onStartQuiz }) {
+export function initHomeView({ onResumeSession, onReviewDue, onImportant, onQuick, onStartQuiz }) {
   startQuizHandler = onStartQuiz;
 
   document.getElementById("quickStartBtn")?.addEventListener("click", () => {
     const session = loadSession();
     if (session && session.questions && session.questions.length > 0) {
       onResumeSession();
+      return;
+    }
+    if (onReviewDue && dueEntries().length > 0) {
+      onReviewDue();
       return;
     }
     if (getState().quizzes.length > 0) {
@@ -81,6 +87,7 @@ export function initHomeView({ onResumeSession, onImportant, onQuick, onStartQui
   });
 
   document.getElementById("quickTenBtn")?.addEventListener("click", () => onQuick(10));
+  document.getElementById("reviewDueBtn")?.addEventListener("click", () => onReviewDue && onReviewDue());
   document.getElementById("importantBtn")?.addEventListener("click", onImportant);
 
   document.getElementById("homeAiStudioBtn")?.addEventListener("click", () => {
@@ -140,18 +147,23 @@ function updateGreeting() {
   }
 }
 
-// ---------- Stats + Starter Decks ----------
+// ---------- Stats + SRS Leitner + Starter Decks ----------
 export function renderStats() {
   const quizzes = getState().quizzes;
   const flagged = importantCount();
+  const dueCount = dueEntries().length;
   const { streak, todayCount } = getStudyStats();
   const DAILY_TARGET = getDailyGoal();
 
-  // Cập nhật badge số đề trên sidebar
+  // Cập nhật badge số đề trên sidebar (ẩn Alt 2 khi có badge để tránh chồng chật)
   const sidebarBadge = document.getElementById("sidebarLibBadge");
+  const sidebarKbd = document.getElementById("sidebarLibKbd");
   if (sidebarBadge) {
     sidebarBadge.textContent = quizzes.length;
     sidebarBadge.hidden = quizzes.length === 0;
+  }
+  if (sidebarKbd) {
+    sidebarKbd.hidden = quizzes.length > 0;
   }
 
   // Streak pill trên topbar
@@ -162,7 +174,7 @@ export function renderStats() {
     } else if (todayCount > 0) {
       streakPill.textContent = `${todayCount} câu hôm nay`;
     } else {
-      streakPill.textContent = `Chuỗi 0 ngày`;
+      streakPill.textContent = "Chuỗi 0 ngày";
     }
   }
 
@@ -180,6 +192,15 @@ export function renderStats() {
   if (sidebarGoalVal) sidebarGoalVal.textContent = `${todayCount}/${DAILY_TARGET} câu`;
   if (sidebarGoalFill) sidebarGoalFill.style.width = `${pct}%`;
 
+  // Ôn câu yếu đến hạn SRS
+  const reviewDueBtn = document.getElementById("reviewDueBtn");
+  if (reviewDueBtn) {
+    reviewDueBtn.hidden = dueCount === 0;
+    const duePill = document.getElementById("duePill");
+    if (duePill) duePill.textContent = dueCount;
+  }
+
+  // Ôn câu quan trọng (Bookmark)
   const importantBtn = document.getElementById("importantBtn");
   if (importantBtn) {
     importantBtn.hidden = flagged === 0;
@@ -187,16 +208,44 @@ export function renderStats() {
     if (impPill) impPill.textContent = flagged;
   }
 
-  // Hero subtitle — câu khích lệ học tập
+  // Hero subtitle — ngữ cảnh ưu tiên SRS → thư viện → đề mẫu
   const quickSub = document.getElementById("quickSub");
   if (quickSub) {
-    quickSub.textContent =
-      quizzes.length > 0
-        ? `Đã sẵn sàng với ${quizzes.length} bộ đề trong thư viện. Chọn lộ trình hoặc nhấn Bắt đầu ngay.`
-        : "Khám phá ngay với 3 bộ đề mẫu chuẩn THPT 2026 & TOEIC hoặc tự tạo đề bằng AI.";
+    if (dueCount > 0) {
+      quickSub.textContent = `Bạn có ${dueCount} câu yếu đến hạn ôn lặp lại ngắt quãng (SRS). Nhấn Bắt đầu ngay để củng cố trí nhớ!`;
+    } else if (quizzes.length > 0) {
+      quickSub.textContent = `Đã sẵn sàng với ${quizzes.length} bộ đề trong thư viện. Chọn lộ trình hoặc nhấn Bắt đầu ngay.`;
+    } else {
+      quickSub.textContent = "Khám phá ngay với 3 bộ đề mẫu chuẩn THPT 2026 & TOEIC hoặc tự tạo đề bằng AI.";
+    }
   }
 
+  refreshResumeBanner();
+  renderSrsMatrix();
   renderStarterAndRecentDecks();
+}
+
+function renderSrsMatrix() {
+  const stats = getSrsStats();
+  const badge = document.getElementById("srsTotalBadge");
+  if (badge) {
+    badge.textContent =
+      stats.total > 0
+        ? `${stats.total} câu · ${stats.mastered} thuộc`
+        : "0 câu";
+  }
+
+  const maxBox = Math.max(1, ...stats.boxes);
+  for (let i = 0; i < 5; i++) {
+    const count = stats.boxes[i] || 0;
+    const numEl = document.getElementById(`srsBox${i + 1}`);
+    const barEl = document.getElementById(`srsBar${i + 1}`);
+    if (numEl) numEl.textContent = count;
+    if (barEl) {
+      const h = count > 0 ? Math.max(12, Math.round((count / maxBox) * 100)) : 0;
+      barEl.style.height = `${h}%`;
+    }
+  }
 }
 
 function renderStarterAndRecentDecks() {
@@ -204,13 +253,29 @@ function renderStarterAndRecentDecks() {
   if (!container) return;
 
   const quizzes = getState().quizzes;
+  const existingNames = new Set(quizzes.map((q) => q.fileName));
+  const missingSamples = SAMPLE_DECKS.filter((s) => !existingNames.has(s.title));
+
+  // Cập nhật tiêu đề và nút Nạp đề mẫu theo trạng thái thực tế
+  const panelTitle = document.getElementById("homeDecksPanelTitle");
+  if (panelTitle) {
+    panelTitle.textContent = quizzes.length > 0 ? "Bộ đề gần đây" : "Khám phá & Đề mẫu";
+  }
+  const loadBtn = document.getElementById("homeLoadSamplesBtn");
+  if (loadBtn) {
+    loadBtn.hidden = missingSamples.length === 0;
+  }
+
   container.innerHTML = "";
 
-  // Nếu người dùng đã có bộ đề trong kho, hiển thị tối đa 3 bộ đề gần nhất trước
-  const recentQuizzes = quizzes.slice(0, 3);
+  // Hiển thị tối đa 3 bộ đề MỚI NHẤT của người dùng
+  const recentQuizzes = [...quizzes]
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 3);
+
   recentQuizzes.forEach((quiz) => {
     const attempts = getAttemptsForQuiz(quiz.id);
-    const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
+    const lastAttempt = attempts.length > 0 ? attempts[0] : null;
     const card = document.createElement("div");
     card.className = "starter-deck-card is-user-deck";
     card.setAttribute("role", "button");
@@ -220,10 +285,14 @@ function renderStarterAndRecentDecks() {
       quiz.quizType === "thpt2026"
         ? "THPT 2026"
         : quiz.quizType === "mixed"
-        ? "Đề tổng hợp"
-        : quiz.quizType === "essay"
-        ? "Tự luận"
-        : "Bộ đề của bạn";
+          ? "Đề tổng hợp"
+          : quiz.quizType === "essay"
+            ? "Tự luận"
+            : quiz.quizType === "short_answer"
+              ? "Trả lời ngắn"
+              : quiz.quizType === "flashcard"
+                ? "Flashcard"
+                : "Trắc nghiệm";
 
     card.innerHTML = `
       <div class="starter-deck-top">
@@ -254,10 +323,9 @@ function renderStarterAndRecentDecks() {
     container.appendChild(card);
   });
 
-  // Hiển thị thêm các bộ đề mẫu chưa được nạp (để tổng cộng có 3 thẻ trên Home)
-  const existingNames = new Set(quizzes.map((q) => q.fileName));
+  // Hiển thị thêm bộ đề mẫu chưa nạp để lấp đủ 3 thẻ (hoặc tối đa 1 gợi ý nếu đã đủ 3 đề)
   const remainingSlots = Math.max(0, 3 - recentQuizzes.length);
-  const samplesToShow = SAMPLE_DECKS.filter((s) => !existingNames.has(s.title)).slice(
+  const samplesToShow = missingSamples.slice(
     0,
     remainingSlots || (quizzes.length === 0 ? 3 : 1)
   );
@@ -277,7 +345,7 @@ function renderStarterAndRecentDecks() {
       <p class="starter-deck-desc">${escapeHtml(sample.subtitle)}</p>
       <div class="starter-deck-foot">
         <span class="starter-deck-meta">Đề chuẩn dựng sẵn</span>
-        <span class="starter-deck-cta">Nạp & Học ngay ${iconSvg("ArrowRight", 14)}</span>
+        <span class="starter-deck-cta">Nạp &amp; Học ngay ${iconSvg("ArrowRight", 14)}</span>
       </div>
     `;
 
@@ -314,17 +382,6 @@ function renderStarterAndRecentDecks() {
 function setupResumeBanner(onResumeSession) {
   const banner = document.getElementById("resumeBanner");
   if (!banner) return;
-  const session = loadSession();
-  if (!session || !session.questions || session.questions.length === 0) return;
-
-  banner.hidden = false;
-  const meta = document.getElementById("resumeMeta");
-  if (meta) {
-    meta.textContent = `${session.label || "Quiz"} — câu ${Math.min(
-      session.index + 1,
-      session.questions.length
-    )}/${session.questions.length}`;
-  }
 
   document.getElementById("resumeBtn")?.addEventListener("click", () => {
     banner.hidden = true;
@@ -334,6 +391,27 @@ function setupResumeBanner(onResumeSession) {
     clearSession();
     banner.hidden = true;
   });
+
+  refreshResumeBanner();
+}
+
+function refreshResumeBanner() {
+  const banner = document.getElementById("resumeBanner");
+  if (!banner) return;
+  const session = loadSession();
+  if (!session || !session.questions || session.questions.length === 0) {
+    banner.hidden = true;
+    return;
+  }
+
+  banner.hidden = false;
+  const meta = document.getElementById("resumeMeta");
+  if (meta) {
+    meta.textContent = `${session.label || "Quiz"} — câu ${Math.min(
+      (session.index || 0) + 1,
+      session.questions.length
+    )}/${session.questions.length}`;
+  }
 }
 
 // ---------- Đồng bộ cloud ----------

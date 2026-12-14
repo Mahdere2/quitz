@@ -4,12 +4,13 @@ import { getState, setTheme, subscribe } from "../core/store.js";
 import { iconSvg } from "./icons.js";
 
 export function initTheme() {
-  apply(getTheme());
-
   subscribe("theme", (theme) => {
     apply(theme);
     saveTheme(theme);
   });
+
+  // Đồng bộ store state ngay khi khởi động để click đổi theme lần đầu luôn ăn ngay
+  setTheme(getTheme());
 
   // Switch checkbox trong Profile: checked = dark
   const toggle = document.getElementById("themeToggle");

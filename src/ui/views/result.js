@@ -117,7 +117,7 @@ export function showResult() {
   }
 
   // Khảo thí EdTech: Năng lực theo từng phần thi / chủ đề
-  renderTopicBreakdown();
+  renderTopicBreakdown(isExam);
 
   // Lưu lịch sử bài thi (Attempt History)
   saveAttempt({
@@ -159,10 +159,15 @@ export function showResult() {
 }
 
 // ---------- Khảo thí: Năng lực theo chủ đề / phần thi ----------
-function renderTopicBreakdown() {
+function renderTopicBreakdown(isExam = false) {
   const card = document.getElementById("topicBreakdownCard");
   const container = document.getElementById("topicBars");
   if (!card || !container) return;
+
+  const resultByIndex = new Map();
+  for (const r of engine.results || []) {
+    if (r && r.index != null) resultByIndex.set(r.index, r);
+  }
 
   const stats = {};
   engine.questions.forEach((q, idx) => {
@@ -170,13 +175,17 @@ function renderTopicBreakdown() {
     if (!stats[key]) {
       stats[key] = { name: key, total: 0, correct: 0, earned: 0, maxPoints: 0 };
     }
+    const qMax = q.points != null ? q.points : 1;
     stats[key].total++;
-    stats[key].maxPoints += (q.points || 1);
+    stats[key].maxPoints += qMax;
 
-    const res = engine.results[idx] || (engine.userAnswers[idx]?.ok ? { ok: true, earned: q.points || 1 } : null);
+    const res = resultByIndex.get(idx);
     if (res) {
       if (res.ok) stats[key].correct++;
-      stats[key].earned += (res.earned || 0);
+      stats[key].earned += res.earned != null ? res.earned : (res.ok ? qMax : 0);
+    } else if (engine.userAnswers[idx]?.ok) {
+      stats[key].correct++;
+      stats[key].earned += qMax;
     }
   });
 
@@ -190,7 +199,7 @@ function renderTopicBreakdown() {
   entries.forEach((item) => {
     const pct = item.maxPoints > 0
       ? Math.round((item.earned / item.maxPoints) * 100)
-      : Math.round((item.correct / item.total) * 100);
+      : Math.round((item.correct / Math.max(1, item.total)) * 100);
 
     const row = document.createElement("div");
     row.className = "topic-bar-row";
@@ -203,7 +212,9 @@ function renderTopicBreakdown() {
 
     const scoreSpan = document.createElement("span");
     scoreSpan.className = "muted";
-    scoreSpan.textContent = `${item.correct}/${item.total} câu · ${pct}%`;
+    scoreSpan.textContent = isExam
+      ? `${fmtScore(item.earned)}/${fmtScore(item.maxPoints)}đ · ${pct}%`
+      : `${item.correct}/${item.total} câu · ${pct}%`;
 
     labelRow.append(nameSpan, scoreSpan);
 
@@ -214,9 +225,9 @@ function renderTopicBreakdown() {
     fill.className = "topic-bar-fill";
     fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
     if (pct >= 80) {
-      fill.style.background = "linear-gradient(90deg, #10B981, #06B6D4)";
+      fill.style.background = "var(--success)";
     } else if (pct < 50) {
-      fill.style.background = "linear-gradient(90deg, #F43F5E, #FB923C)";
+      fill.style.background = "var(--danger)";
     }
 
     bg.appendChild(fill);
@@ -298,13 +309,12 @@ function examRow(part, earned, max) {
   return row;
 }
 
-// ---------- Đáp án & lời giải từng câu (đề trích đoạn) ----------
+// ---------- Đáp án & lời giải từng câu (Thi thử / Đề thi THPT 2026) ----------
 function renderSolutionList(isExam) {
   const section = document.getElementById("solutionSection");
   const list = document.getElementById("solutionList");
   if (!section || !list) return;
-  const validation = engine.exam?.validation || null;
-  const show = isExam && validation && validation.status === "partial";
+  const show = isExam || engine.studyMode === "exam";
   section.hidden = !show;
   if (!show) {
     list.innerHTML = "";
@@ -314,15 +324,20 @@ function renderSolutionList(isExam) {
   list.classList.remove("show");
   list.innerHTML = "";
 
+  const resultByIndex = new Map();
+  for (const r of engine.results || []) {
+    if (r && r.index != null) resultByIndex.set(r.index, r);
+  }
+
   engine.questions.forEach((q, idx) => {
-    const res = engine.results[idx] || null;
+    const res = resultByIndex.get(idx) || null;
     const div = document.createElement("div");
     div.className = "wrong-item";
 
     const label = document.createElement("div");
     label.className = "question-label";
     label.textContent =
-      `Câu ${idx + 1} — ${q.part || "Phần I"} | ${TYPE_LABELS[q.type] || "Trắc nghiệm"}`;
+      `Câu ${idx + 1}${q.part ? ` — ${q.part}` : ""}${q.topic ? ` · ${q.topic}` : ""} | ${TYPE_LABELS[q.type] || "Trắc nghiệm"}`;
 
     const question = document.createElement("div");
     question.className = "question";
@@ -338,7 +353,9 @@ function renderSolutionList(isExam) {
     if (q.type === "true_false") {
       answer.appendChild(buildTfAnswer(q.items || []));
     } else {
-      answer.appendChild(document.createTextNode(q.answer || "—"));
+      const val = document.createElement("div");
+      val.innerHTML = formatRichText(q.answer || "—");
+      answer.appendChild(val);
     }
     div.appendChild(answer);
 
@@ -352,14 +369,19 @@ function renderSolutionList(isExam) {
       if (q.type === "true_false") {
         yours.appendChild(buildTfChoices(q.items || [], res.your));
       } else {
-        yours.appendChild(document.createTextNode(res.your ?? "—"));
+        const val = document.createElement("div");
+        const rawYour = res.your != null && String(res.your).trim() !== "" ? String(res.your) : "Chưa trả lời";
+        val.innerHTML = formatRichText(rawYour);
+        yours.appendChild(val);
       }
       div.appendChild(yours);
 
-      const pts = document.createElement("div");
-      pts.className = "solution-pts";
-      pts.textContent = `Điểm: +${fmtScore(res.earned)} / ${fmtScore(res.maxPoints)}`;
-      div.appendChild(pts);
+      if (q.points != null && res.maxPoints > 0) {
+        const pts = document.createElement("div");
+        pts.className = "solution-pts";
+        pts.textContent = `Điểm: +${fmtScore(res.earned)} / ${fmtScore(res.maxPoints)}`;
+        div.appendChild(pts);
+      }
     } else {
       const skip = document.createElement("div");
       skip.className = "your-answer";
@@ -408,9 +430,12 @@ function renderWrongAnswers() {
       const div = document.createElement("div");
       div.className = "wrong-item";
 
+      const qNum = item.questionIndex != null ? item.questionIndex + 1 : idx + 1;
+      const idStr = item.id != null && item.id !== "" ? ` · #${item.id}` : "";
+      const topicStr = item.topic ? ` | ${item.topic}` : "";
       const label = document.createElement("div");
       label.className = "question-label";
-      label.textContent = `Câu ${idx + 1} - ${item.id} | ${item.topic}`;
+      label.textContent = `Câu ${qNum}${idStr}${topicStr}`;
 
       const q = document.createElement("div");
       q.className = "question";
@@ -435,12 +460,21 @@ function renderWrongAnswers() {
         yours.appendChild(buildTfChoices(item.items || [], item.yourAnswer));
         correct.appendChild(buildTfAnswer(item.items || []));
       } else {
-        yours.appendChild(document.createTextNode(item.yourAnswer ?? "—"));
-        correct.appendChild(document.createTextNode(item.correctAnswer ?? "—"));
+        const yVal = document.createElement("div");
+        const rawYour =
+          item.yourAnswer != null && String(item.yourAnswer).trim() !== ""
+            ? String(item.yourAnswer)
+            : "Chưa trả lời";
+        yVal.innerHTML = formatRichText(rawYour);
+        yours.appendChild(yVal);
+
+        const cVal = document.createElement("div");
+        cVal.innerHTML = formatRichText(item.correctAnswer ?? "—");
+        correct.appendChild(cVal);
       }
       div.append(yours, correct);
 
-      if (item.pointsEarned != null) {
+      if (item.points != null && item.pointsEarned != null) {
         const pts = document.createElement("div");
         pts.className = "solution-pts";
         pts.textContent = `Điểm: +${fmtScore(item.pointsEarned)} / ${fmtScore(item.points)}`;
@@ -479,10 +513,12 @@ function buildTfAnswer(items) {
   items.forEach((it, i) => {
     const line = document.createElement("div");
     line.className = "tf-answer-line";
+    const textSpan = document.createElement("span");
+    textSpan.innerHTML = `${"abcd"[i] || i + 1}) ${formatRichText(it.text)} — `;
     const mark = document.createElement("span");
     mark.className = it.correct ? "mark-ok" : "mark-bad";
     mark.textContent = it.correct ? "Đúng" : "Sai";
-    line.append(document.createTextNode(`${"abcd"[i] || i + 1}) ${it.text} — `), mark);
+    line.append(textSpan, mark);
     frag.appendChild(line);
   });
   return frag;
@@ -494,13 +530,16 @@ function buildTfChoices(items, chosen) {
     const line = document.createElement("div");
     line.className = "tf-answer-line";
     const picked = chosen && chosen[i] !== undefined;
+    const textSpan = document.createElement("span");
+    textSpan.innerHTML = `${"abcd"[i] || i + 1}) ${formatRichText(it.text)} — bạn chọn: `;
     const mark = document.createElement("span");
-    mark.className = picked && chosen[i] === Boolean(it.correct) ? "mark-ok" : "mark-bad";
-    mark.textContent = picked ? (chosen[i] ? "Đúng" : "Sai") : "bỏ trống";
-    line.append(
-      document.createTextNode(`${"abcd"[i] || i + 1}) ${it.text} — bạn chọn: `),
-      mark
-    );
+    mark.className = !picked
+      ? "mark-muted"
+      : chosen[i] === Boolean(it.correct)
+        ? "mark-ok"
+        : "mark-bad";
+    mark.textContent = picked ? (chosen[i] ? "Đúng" : "Sai") : "Bỏ trống";
+    line.append(textSpan, mark);
     frag.appendChild(line);
   });
   return frag;

@@ -28,10 +28,10 @@ import {
   isSoundEnabled,
   setSoundEnabled
 } from "../sound.js";
-import { initHighlighter } from "../highlighter.js";
-import { initScratchpad, openScratchpad } from "../scratchpad.js";
+import { initScratchpad, openScratchpad, closeScratchpad } from "../scratchpad.js";
 
 let finishCallback = null;
+let syncPerfUiRef = null;
 
 const LEVEL_LABELS = {
   nhan_biet: "Nhận biết",
@@ -51,9 +51,24 @@ let timerCfg = null;
 export function initQuizView({ onExit, onFinish }) {
   finishCallback = onFinish;
 
-  // Khởi tạo công cụ SAT Digital
-  initHighlighter();
+  // Khởi tạo giấy nháp điện tử
   initScratchpad();
+
+  // Dọn dẹp tài nguyên khi rời phòng thi bằng bất kỳ đường nào (kể cả Command Palette)
+  window.addEventListener("quitz:leave-quiz", cleanupQuizState);
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) {
+      document.body.classList.remove("zen-mode");
+      document.getElementById("fullscreenToggleBtn")?.classList.remove("active");
+    }
+  });
+  window.addEventListener("resize", () => {
+    const quizScreen = document.getElementById("quizScreen");
+    if (!quizScreen || quizScreen.hidden) return;
+    const layout = document.getElementById("quizWorkstationLayout");
+    const hasPassage = Boolean(layout?.classList.contains("is-split-reading"));
+    syncSplitDockLayout(hasPassage);
+  });
 
   // Thoát quiz
   document.getElementById("exitQuizBtn").addEventListener("click", async () => {
@@ -64,7 +79,7 @@ export function initQuizView({ onExit, onFinish }) {
       cancelText: "Ở lại"
     });
     if (!ok) return;
-    stopTimer();
+    cleanupQuizState();
     persistSession();
     onExit();
   });
@@ -96,7 +111,15 @@ export function initQuizView({ onExit, onFinish }) {
 
   // Nút nộp bài thi (Exam Mode)
   document.getElementById("submitExamBtn")?.addEventListener("click", async () => {
-    const unanswered = engine.questions.length - Object.keys(engine.userAnswers).filter(k => engine.userAnswers[k]?.value != null).length;
+    let answeredCount = 0;
+    for (let i = 0; i < engine.total; i++) {
+      const a = engine.userAnswers[i];
+      if (!a || a.value == null) continue;
+      if (typeof a.value === "string" && a.value.trim() === "") continue;
+      if (typeof a.value === "object" && Object.keys(a.value).length === 0) continue;
+      answeredCount++;
+    }
+    const unanswered = Math.max(0, engine.questions.length - answeredCount);
     const flagged = engine.flags.size;
     let msg = "Bạn có chắc chắn muốn nộp bài thi?";
     if (unanswered > 0 || flagged > 0) {
@@ -110,8 +133,11 @@ export function initQuizView({ onExit, onFinish }) {
     });
     if (!ok) return;
 
-    engine.submitExam();
-    stopTimer();
+    const analytics = engine.submitExam();
+    if (analytics?.answeredCount > 0) {
+      recordStudyActivity(analytics.answeredCount);
+    }
+    cleanupQuizState();
     clearSession();
     playCompleteSound();
     if (finishCallback) finishCallback();
@@ -147,9 +173,10 @@ export function initQuizView({ onExit, onFinish }) {
   // Toàn màn hình tập trung (Zen Mode)
   document.getElementById("fullscreenToggleBtn")?.addEventListener("click", () => {
     const isZen = document.body.classList.toggle("zen-mode");
-    if (document.fullscreenElement) {
+    document.getElementById("fullscreenToggleBtn")?.classList.toggle("active", isZen);
+    if (!isZen && document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
-    } else if (document.documentElement.requestFullscreen) {
+    } else if (isZen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
     toast(
@@ -181,7 +208,10 @@ export function initQuizView({ onExit, onFinish }) {
       const open = toolsSecondary.classList.toggle("open");
       toolsMoreBtn.setAttribute("aria-expanded", String(open));
     });
-    toolsSecondary.addEventListener("click", () => closeTools());
+    toolsSecondary.addEventListener("click", (e) => {
+      if (e.target.closest(".font-resizer")) return;
+      closeTools();
+    });
     document.addEventListener("click", (e) => {
       if (!toolsSecondary.classList.contains("open")) return;
       if (toolsSecondary.contains(e.target) || toolsMoreBtn.contains(e.target)) return;
@@ -247,9 +277,34 @@ export function persistSession() {
   }
 }
 
+function cleanupQuizState() {
+  stopTimer();
+  closeScratchpad();
+  document.body.classList.remove("zen-mode");
+  document.getElementById("fullscreenToggleBtn")?.classList.remove("active");
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+  const bar = document.getElementById("stickyQBar");
+  if (bar) bar.hidden = true;
+}
+
+function syncSplitDockLayout(hasPassage) {
+  const layout = document.getElementById("quizWorkstationLayout");
+  const screen = document.getElementById("quizScreen");
+  if (layout) layout.classList.toggle("is-split-reading", Boolean(hasPassage));
+  if (screen) {
+    screen.classList.toggle("split-dock-collapsed", Boolean(hasPassage && window.innerWidth < 1380));
+  }
+}
+
 export function enterQuizScreen() {
+  stopTimer();
   showScreen("quizScreen");
   syncQuizSoundUi();
+  if (syncPerfUiRef) syncPerfUiRef();
+  const stickyBar = document.getElementById("stickyQBar");
+  if (stickyBar) stickyBar.hidden = true;
   lastRenderedPassage = null;
   switchToMobileTab("question");
   timerCfg = engine.quizId ? (getQuiz(engine.quizId) || {}).settings?.timer || null : null;
@@ -326,11 +381,20 @@ export function renderQuestion() {
   const fcScene = document.getElementById("fc3dScene");
   const normalView = document.getElementById("qNormalView");
   const passageEl = document.getElementById("questionPassage");
+  const qCard = document.getElementById("questionCard");
+  const mobileTabs = document.getElementById("mobilePassageTabs");
+  const qContentSplit = document.getElementById("qContentSplit");
 
   if (isFlashcard) {
     fcScene.hidden = false;
     normalView.hidden = true;
     passageEl.hidden = true;
+    qCard?.classList.remove("has-passage");
+    if (mobileTabs) mobileTabs.hidden = true;
+    if (qContentSplit) qContentSplit.classList.remove("mobile-show-passage");
+    syncSplitDockLayout(false);
+    const stickyBar = document.getElementById("stickyQBar");
+    if (stickyBar) stickyBar.hidden = true;
     hideQuestionExplanation();
     renderFlashcard3D(question);
   } else {
@@ -378,16 +442,26 @@ export function renderQuestion() {
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 
-  // Timer mỗi câu
-  if (timerCfg && timerCfg.enabled && timerCfg.mode === "question" && !engine.answered) {
-    remaining = timerCfg.seconds;
-    startTimer();
+  // Timer mỗi câu (dừng timer nếu người dùng quay lại câu đã trả lời)
+  if (timerCfg && timerCfg.enabled && timerCfg.mode === "question") {
+    if (!engine.answered) {
+      remaining = timerCfg.seconds;
+      startTimer();
+    } else {
+      stopTimer();
+    }
   }
 
   persistSession();
 }
 
 let lastRenderedPassage = null;
+
+function extractTrailingNumber(val) {
+  if (val == null) return null;
+  const m = String(val).match(/(\d+)$/);
+  return m ? parseInt(m[1], 10) : null;
+}
 
 /**
  * Hiển thị đoạn trích đọc hiểu & câu hỏi với Rich Text & Interactive Cloze Gaps
@@ -400,7 +474,6 @@ function renderPassageAndPrompt(question) {
   const passageBadge = document.getElementById("passageBadge");
   const mobileTabs = document.getElementById("mobilePassageTabs");
   const qContentSplit = document.getElementById("qContentSplit");
-  const peekBanner = document.getElementById("passagePeekBanner");
 
   let passageText = question.passage || "";
   let promptText = question.question || "";
@@ -423,16 +496,16 @@ function renderPassageAndPrompt(question) {
     }
   }
 
-  // Xác định vị trí đục lỗ tương ứng (nếu có)
+  // Xác định vị trí đục lỗ tương ứng (chỉ lấy số cuối ID, tránh "P2_Q22" → 222)
   const activeGap = question.blankIndex != null
     ? question.blankIndex
-    : (question.id ? parseInt(String(question.id).replace(/\D/g, ""), 10) : null);
+    : extractTrailingNumber(question.id);
 
   if (passageText) {
     passageEl.hidden = false;
     card.classList.add("has-passage");
     if (mobileTabs) mobileTabs.hidden = false;
-    if (peekBanner) peekBanner.hidden = false;
+    syncSplitDockLayout(true);
 
     if (passageBadge) {
       const bTitle = question.passageTitle || contextLead;
@@ -457,7 +530,7 @@ function renderPassageAndPrompt(question) {
         gap.addEventListener("click", () => {
           const targetGap = Number(gap.dataset.gap);
           const targetIndex = engine.questions.findIndex(
-            (q) => q.blankIndex === targetGap || parseInt(String(q.id).replace(/\D/g, ""), 10) === targetGap
+            (q) => q.blankIndex === targetGap || extractTrailingNumber(q.id) === targetGap
           );
           if (targetIndex !== -1 && targetIndex !== engine.index) {
             engine.goTo(targetIndex);
@@ -494,7 +567,7 @@ function renderPassageAndPrompt(question) {
 
     const formattedPrompt = formatRichText(promptText);
     promptEl.innerHTML = contextLead
-      ? `<div class="q-context-lead"><span class="q-context-tag">📌 Ngữ cảnh</span> <span class="q-context-name">${escapeHtml(contextLead)}</span></div><div class="q-stem">${formattedPrompt}</div>`
+      ? `<div class="q-context-lead"><span class="q-context-tag">Ngữ cảnh</span> <span class="q-context-name">${escapeHtml(contextLead)}</span></div><div class="q-stem">${formattedPrompt}</div>`
       : formattedPrompt;
   } else {
     lastRenderedPassage = null;
@@ -502,11 +575,11 @@ function renderPassageAndPrompt(question) {
     passageBody.innerHTML = "";
     card.classList.remove("has-passage");
     if (mobileTabs) mobileTabs.hidden = true;
-    if (peekBanner) peekBanner.hidden = true;
     if (qContentSplit) qContentSplit.classList.remove("mobile-show-passage");
+    syncSplitDockLayout(false);
     const formattedPrompt = formatRichText(promptText);
     promptEl.innerHTML = contextLead
-      ? `<div class="q-context-lead"><span class="q-context-tag">📌 Ngữ cảnh</span> <span class="q-context-name">${escapeHtml(contextLead)}</span></div><div class="q-stem">${formattedPrompt}</div>`
+      ? `<div class="q-context-lead"><span class="q-context-tag">Ngữ cảnh</span> <span class="q-context-name">${escapeHtml(contextLead)}</span></div><div class="q-stem">${formattedPrompt}</div>`
       : formattedPrompt;
   }
 }
@@ -529,6 +602,9 @@ function renderMultipleChoice(container, question, isExam = false) {
     const cleaned = cleanOptionPrefix(option);
     const keyLetter = "ABCD"[idx] || String.fromCharCode(65 + idx);
 
+    const row = document.createElement("div");
+    row.className = "option-row";
+
     const btn = document.createElement("button");
     btn.className = "option-btn";
     if (isBinaryTf) {
@@ -545,30 +621,40 @@ function renderMultipleChoice(container, question, isExam = false) {
     labelSpan.className = "option-label";
     labelSpan.innerHTML = formatRichText(cleaned.text || option);
 
+    btn.append(keySpan, labelSpan);
+
     const strikeBtn = document.createElement("button");
     strikeBtn.className = "option-strike-btn";
     strikeBtn.type = "button";
+    strikeBtn.setAttribute("aria-label", `Gạch loại trừ phương án ${keyLetter}`);
+    strikeBtn.setAttribute("aria-pressed", "false");
     strikeBtn.title = "Gạch loại trừ đáp án này";
     strikeBtn.innerHTML = "&times;";
+    const toggleEliminate = () => {
+      if (btn.classList.contains("disabled")) return;
+      const on = row.classList.toggle("eliminated");
+      btn.classList.toggle("eliminated", on);
+      strikeBtn.setAttribute("aria-pressed", String(on));
+    };
     strikeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      btn.classList.toggle("eliminated");
+      toggleEliminate();
     });
-
-    btn.append(keySpan, labelSpan, strikeBtn);
 
     btn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      btn.classList.toggle("eliminated");
+      toggleEliminate();
     });
 
     if (isExam) {
       // Trong chế độ Thi thử: Người dùng có thể đổi đáp án tự do, không lộ đúng/sai
       if (currentAnswer && currentAnswer.value === option) {
+        row.classList.add("active");
         btn.classList.add("active");
       }
       btn.addEventListener("click", () => {
-        container.querySelectorAll(".option-btn").forEach((b) => b.classList.remove("active"));
+        container.querySelectorAll(".option-row, .option-btn").forEach((el) => el.classList.remove("active"));
+        row.classList.add("active");
         btn.classList.add("active");
         engine.answer(option);
         persistSession();
@@ -580,7 +666,8 @@ function renderMultipleChoice(container, question, isExam = false) {
       }
     }
 
-    container.appendChild(btn);
+    row.append(btn, strikeBtn);
+    container.appendChild(row);
   });
 
   // Trong chế độ Luyện tập: Nếu câu đã được trả lời trước đó, tô lại đáp án + hiện giải thích
@@ -607,18 +694,30 @@ function applyOptionFeedback(container, question, selectedOption) {
   const correctIdx = resolvedCorrect.letter ? alphabet.indexOf(resolvedCorrect.letter) : -1;
   const selectedIdx = resolvedSelected.letter ? alphabet.indexOf(resolvedSelected.letter) : -1;
 
-  container.querySelectorAll(".option-btn").forEach((btn, idx) => {
-    btn.classList.add("disabled");
-    btn.classList.remove("active");
+  const rows = container.querySelectorAll(".option-row");
+  rows.forEach((row, idx) => {
+    const btn = row.querySelector(".option-btn");
+    const strikeBtn = row.querySelector(".option-strike-btn");
     const isCorrect = idx === correctIdx;
     const isWrongSelected = idx === selectedIdx && !isCorrect;
-    btn.classList.toggle("correct", isCorrect);
-    btn.classList.toggle("incorrect", isWrongSelected);
-    const keyEl = btn.querySelector(".option-key");
-    if (keyEl) {
-      if (isCorrect) keyEl.innerHTML = iconSvg("Check", 15);
-      else if (isWrongSelected) keyEl.innerHTML = iconSvg("X", 15);
+
+    row.classList.add("disabled");
+    row.classList.remove("active");
+    row.classList.toggle("correct", isCorrect);
+    row.classList.toggle("incorrect", isWrongSelected);
+
+    if (btn) {
+      btn.classList.add("disabled");
+      btn.classList.remove("active");
+      btn.classList.toggle("correct", isCorrect);
+      btn.classList.toggle("incorrect", isWrongSelected);
+      const keyEl = btn.querySelector(".option-key");
+      if (keyEl) {
+        if (isCorrect) keyEl.innerHTML = iconSvg("Check", 15);
+        else if (isWrongSelected) keyEl.innerHTML = iconSvg("X", 15);
+      }
     }
+    if (strikeBtn) strikeBtn.disabled = true;
   });
 }
 
@@ -707,10 +806,10 @@ function formatAnswerDisplay(text) {
     .filter(Boolean);
   if (parts.length >= 2) {
     return `<ul class="q-exp-answer-list">${parts
-      .map((p) => `<li>${escapeHtml(p)}</li>`)
+      .map((p) => `<li>${formatRichText(p)}</li>`)
       .join("")}</ul>`;
   }
-  return escapeHtml(raw);
+  return formatRichText(raw);
 }
 
 /**
@@ -883,6 +982,7 @@ function setupFlashcard3D() {
   });
 
   const grade = (correct) => {
+    engine.answerFlashcard(correct);
     recordReview(engine.currentKey(), correct, { ...engine.current });
     recordStudyActivity(1);
     if (correct) playCorrectSound();
@@ -894,6 +994,7 @@ function setupFlashcard3D() {
         : "Đã lên lịch ôn lại sau 10 phút.",
       { duration: 1500 }
     );
+    persistSession();
     goNext(finishCallback);
   };
 
@@ -920,11 +1021,16 @@ function renderFlashcard3D(question) {
     frontText.scrollTop = 0;
   }
   if (backText) {
-    let sol = question.answer;
+    let sol = question.answer || "";
+    if (!sol && Array.isArray(question.items) && question.items.length > 0) {
+      sol = question.items
+        .map((it, idx) => `${"abcd"[idx] || idx + 1}) ${it.text} — **${it.correct ? "Đúng" : "Sai"}**`)
+        .join("\n");
+    }
     if (question.explanation) {
       sol += `\n\n**Lời giải chi tiết:**\n${question.explanation}`;
     }
-    backText.innerHTML = formatRichText(sol);
+    backText.innerHTML = formatRichText(sol || "Chưa có đáp án.");
     backText.scrollTop = 0;
   }
 }
@@ -970,7 +1076,10 @@ function onTimeout() {
   if (timerCfg && timerCfg.mode === "total") {
     toast("Hết giờ làm bài! Hệ thống tự động nộp bài.", { type: "info", duration: 2500 });
     if (engine.studyMode === "exam") {
-      engine.submitExam();
+      const analytics = engine.submitExam();
+      if (analytics?.answeredCount > 0) {
+        recordStudyActivity(analytics.answeredCount);
+      }
     }
     finishNow();
     return;
@@ -980,7 +1089,7 @@ function onTimeout() {
   if (!question) return;
   const type = questionType(question);
 
-  if (type === "essay" || engine.studyMode === "flashcard") {
+  if (type === "essay" || engine.studyMode === "flashcard" || engine.studyMode === "exam") {
     toast("Hết giờ cho câu này.", { duration: 1400 });
     goNext(finishCallback);
     return;
@@ -1003,10 +1112,7 @@ function onTimeout() {
   } else {
     engine.answer(null);
     recordReview(key, false, { ...question });
-    document.querySelectorAll(".option-btn").forEach((b) => {
-      b.classList.add("disabled");
-      if (b.textContent === question.answer) b.classList.add("correct");
-    });
+    applyOptionFeedback(container, question, null);
     showQuestionExplanation({
       question,
       userChoice: null,
@@ -1021,8 +1127,13 @@ function onTimeout() {
 }
 
 function finishNow() {
-  while (!engine.finished) engine.next();
-  persistSession();
+  if (engine.studyMode !== "exam") {
+    while (!engine.finished) {
+      if (!engine.next()) break;
+    }
+  }
+  cleanupQuizState();
+  clearSession();
   playCompleteSound();
   if (finishCallback) finishCallback();
 }
@@ -1149,13 +1260,16 @@ function renderEssay(container, question, isExam = false) {
 // ---------- Phần II: Đúng/Sai ----------
 function renderTrueFalse(container, question, isExam = false) {
   const currentAnswer = engine.userAnswers[engine.index];
-  const choices = isExam && currentAnswer?.value ? { ...currentAnswer.value } : {};
+  const choices = currentAnswer?.value ? { ...currentAnswer.value } : {};
   const wrap = document.createElement("div");
   wrap.className = "tf-wrap";
 
   (question.items || []).forEach((item, i) => {
     const row = document.createElement("div");
     row.className = "tf-item";
+
+    const body = document.createElement("div");
+    body.className = "tf-item-body";
 
     const label = document.createElement("span");
     label.className = "tf-label";
@@ -1164,6 +1278,8 @@ function renderTrueFalse(container, question, isExam = false) {
     const text = document.createElement("span");
     text.className = "tf-text";
     text.innerHTML = formatRichText(item.text);
+
+    body.append(label, text);
 
     const toggle = document.createElement("div");
     toggle.className = "tf-toggle";
@@ -1193,7 +1309,7 @@ function renderTrueFalse(container, question, isExam = false) {
       toggle.appendChild(btn);
     }
 
-    row.append(label, text, toggle);
+    row.append(body, toggle);
     wrap.appendChild(row);
   });
 
@@ -1207,8 +1323,9 @@ function renderTrueFalse(container, question, isExam = false) {
     container.appendChild(submit);
 
     if (currentAnswer) {
-      showTfFeedback(container, question, currentAnswer.value, {
-        earned: currentAnswer.earned,
+      showTfFeedback(container, question, currentAnswer.value || {}, {
+        ok: Boolean(currentAnswer.ok),
+        earned: currentAnswer.earned || 0,
         maxPoints: question.points || 0
       });
     }
@@ -1539,12 +1656,12 @@ function goNext(onFinish) {
   const hasNext = engine.next();
   if (!hasNext) {
     if (engine.studyMode === "exam") {
-      // Trong Exam Mode: bấm tiếp câu cuối cùng sẽ đưa đến bảng câu hỏi hoặc nhắc nộp bài
+      // Trong Exam Mode: bấm tiếp câu cuối cùng sẽ mở xác nhận nộp bài
       document.getElementById("submitExamBtn")?.click();
       return;
     }
-    stopTimer();
-    persistSession();
+    cleanupQuizState();
+    clearSession();
     playCompleteSound();
     if (cb) cb();
   } else {
@@ -1699,15 +1816,22 @@ function setupKeyboardShortcuts() {
   window.addEventListener("keydown", (e) => {
     const quizScreen = document.getElementById("quizScreen");
     if (!quizScreen || quizScreen.hidden) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    const tag = (e.target?.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea") return;
-
-    const modal = document.getElementById("paletteModal");
-    if (modal?.classList.contains("open")) {
-      if (e.key === "Escape") modal.classList.remove("open");
+    const paletteModal = document.getElementById("paletteModal");
+    if (paletteModal?.classList.contains("open")) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        paletteModal.classList.remove("open");
+      }
       return;
     }
+
+    // Chặn toàn bộ phím tắt phòng thi khi đang mở bất kỳ modal/sheet nào (Confirm, Scratchpad, Ctrl+K...)
+    if (document.querySelector(".modal-overlay.open, .sheet-overlay.open")) return;
+
+    const tag = (e.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
 
     // Space trong chế độ 3D Flashcard: Lật thẻ
     if (engine.studyMode === "flashcard") {
@@ -1717,10 +1841,12 @@ function setupKeyboardShortcuts() {
         return;
       }
       if (e.key === "1") {
+        e.preventDefault();
         document.getElementById("fcAgainBtn")?.click();
         return;
       }
       if (e.key === "2") {
+        e.preventDefault();
         document.getElementById("fcGoodBtn")?.click();
         return;
       }
@@ -1739,10 +1865,20 @@ function setupKeyboardShortcuts() {
       }
     }
 
-    // Phím Enter hoặc Space
-    if (e.key === "Enter" || (e.key === " " && engine.studyMode !== "flashcard")) {
+    // Phím Enter (khi không đang focus nút khác) hoặc Space (chỉ ở Practice sau khi đã trả lời)
+    const activeEl = document.activeElement;
+    const focusedOtherBtn =
+      activeEl &&
+      activeEl.tagName === "BUTTON" &&
+      activeEl.id !== "nextBtn" &&
+      !activeEl.classList.contains("option-btn");
+
+    if (
+      !focusedOtherBtn &&
+      (e.key === "Enter" || (e.key === " " && engine.studyMode === "practice" && engine.answered))
+    ) {
       const nextBtn = document.getElementById("nextBtn");
-      if (nextBtn && nextBtn.classList.contains("show")) {
+      if (nextBtn && nextBtn.classList.contains("show") && !nextBtn.disabled) {
         e.preventDefault();
         nextBtn.click();
         return;
@@ -1800,7 +1936,7 @@ function setupKeyboardShortcuts() {
       }
     } else if (e.key === "ArrowRight") {
       const nextBtn = document.getElementById("nextBtn");
-      if (nextBtn && nextBtn.classList.contains("show")) {
+      if (nextBtn && nextBtn.classList.contains("show") && !nextBtn.disabled) {
         e.preventDefault();
         nextBtn.click();
       }
@@ -1812,9 +1948,6 @@ function setupKeyboardShortcuts() {
 function setupMobilePassageTabs() {
   document.getElementById("mpTabQuestion")?.addEventListener("click", () => switchToMobileTab("question"));
   document.getElementById("mpTabPassage")?.addEventListener("click", () => switchToMobileTab("passage"));
-  document.getElementById("passagePeekBanner")?.addEventListener("click", () => {
-    switchToMobileTab("passage");
-  });
 }
 
 function switchToMobileTab(tab) {
@@ -1845,18 +1978,21 @@ function setupPerfToggle() {
     const isEco = perf.isLowPerf();
     btn.classList.toggle("active-eco", isEco);
     btn.title = isEco
-      ? "Đang bật chế độ máy nhẹ (Tiết kiệm pin). Nhấp để bật chất lượng cao (Phím Zap)"
+      ? "Đang bật chế độ máy nhẹ (60fps tiết kiệm pin). Nhấp để bật đồ họa đầy đủ"
       : "Chế độ máy nhẹ (Tiết kiệm pin & mượt mà trên máy yếu)";
   };
+  syncPerfUiRef = syncUi;
 
   btn.addEventListener("click", () => {
     const next = !perf.isLowPerf();
     perf.setLowPerfMode(next);
     syncUi();
+    const ecoToggle = document.getElementById("ecoModeToggle");
+    if (ecoToggle) ecoToggle.checked = next;
     toast(
       next
-        ? "⚡ Đã bật Chế độ máy nhẹ (Tối ưu 60fps & tiết kiệm pin)."
-        : "✨ Đã bật Chế độ đồ họa cao cấp (Đầy đủ hiệu ứng).",
+        ? "Đã bật Chế độ máy nhẹ (Tối ưu 60fps & tiết kiệm pin)."
+        : "Đã bật Chế độ đồ họa đầy đủ.",
       { duration: 1800 }
     );
   });
@@ -1894,8 +2030,35 @@ function renderDesktopDock() {
   if (flagEl) flagEl.textContent = String(engine.flags ? engine.flags.size : 0);
 
   const scoreEl = document.getElementById("dockScoreVal");
+  const scoreLbl = document.getElementById("dockScoreLbl");
   if (scoreEl) {
-    scoreEl.textContent = isExam ? "Chấm khi nộp" : `${correctCount} đúng`;
+    scoreEl.textContent = isExam
+      ? String(Math.max(0, engine.total - answeredCount))
+      : String(correctCount);
+  }
+  if (scoreLbl) {
+    scoreLbl.textContent = isExam ? "Còn lại" : isFlashcard ? "Thuộc" : "Đúng";
+  }
+
+  const shortcutsGrid = document.getElementById("dockShortcutsGrid");
+  if (shortcutsGrid) {
+    shortcutsGrid.innerHTML = isFlashcard
+      ? `
+        <span><kbd>Space</kbd> Lật thẻ</span>
+        <span><kbd>1</kbd> Chưa thuộc</span>
+        <span><kbd>2</kbd> Đã thuộc</span>
+        <span><kbd>←/→</kbd> Chuyển</span>
+        <span><kbd>B</kbd> Lưu câu</span>
+        <span><kbd>Z</kbd> Tập trung</span>
+      `
+      : `
+        <span><kbd>A-D</kbd> Chọn</span>
+        <span><kbd>Enter</kbd> Tiếp</span>
+        <span><kbd>←/→</kbd> Chuyển</span>
+        <span><kbd>F</kbd> Gắn cờ</span>
+        <span><kbd>S</kbd> Giấy nháp</span>
+        <span><kbd>Z</kbd> Tập trung</span>
+      `;
   }
 
   const dockSubmitBtn = document.getElementById("dockSubmitExamBtn");
@@ -1964,7 +2127,7 @@ function setupTouchSwipeNavigation() {
         target.closest(".q-passage") ||
         target.closest("input") ||
         target.closest("textarea") ||
-        target.closest(".fc3d-card")
+        target.closest(".fc-3d-card")
       ) {
         ignoreSwipe = true;
         return;

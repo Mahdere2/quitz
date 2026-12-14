@@ -5,6 +5,7 @@
 //    (không cần server, người nhận mở link là import được ngay).
 // Lưu ý: chỉ người đã đăng nhập mới dùng được tính năng chia sẻ.
 import { isCloudAvailable, makeCloudQuizPublic, loadPublicQuiz } from "./storage/cloud.js";
+import { serializeQuizForExport } from "./quiz-parser.js";
 import { toastSuccess, toast } from "../ui/toast.js";
 import { getState } from "./store.js";
 
@@ -71,7 +72,7 @@ function baseUrl() {
 }
 
 function toExportPayload(quiz) {
-  return { type: quiz.quizType, topic: quiz.mainTopic, questions: quiz.questions };
+  return serializeQuizForExport(quiz);
 }
 
 /** Tạo link chia sẻ cho một quiz */
@@ -151,8 +152,11 @@ export async function readIncomingShare() {
         ? decodeURIComponent(packed)
         : await decompress(b64urlToBytes(packed));
       const data = JSON.parse(json);
-      if (!data || !Array.isArray(data.questions) || data.questions.length === 0) return null;
-      return { data, name: data.topic || "Quiz chia sẻ", via: "url" };
+      const hasQuestions =
+        (Array.isArray(data?.questions) && data.questions.length > 0) ||
+        (Array.isArray(data?.parts) && data.parts.some((p) => Array.isArray(p.questions) && p.questions.length > 0));
+      if (!data || !hasQuestions) return null;
+      return { data, name: data.topic || data.subject || "Quiz chia sẻ", via: "url" };
     } catch {
       return null;
     }

@@ -24,10 +24,15 @@ export function initAuthUI() {
   const profileAuthBtn = document.getElementById("profileAuthBtn");
   const sidebarUserBtn = document.getElementById("sidebarUserBtn");
 
-  // Luôn gắn nút đóng / backdrop để modal KHÔNG BAO GIỜ bị kẹt mở
+  // Luôn gắn nút đóng / backdrop / phím Escape để modal KHÔNG BAO GIỜ bị kẹt mở
   document.getElementById("authClose")?.addEventListener("click", closeAuthModal);
   modal?.addEventListener("click", (e) => {
     if (e.target === modal) closeAuthModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modal?.classList.contains("open")) {
+      closeAuthModal();
+    }
   });
 
   if (!isAuthAvailable()) {
@@ -216,8 +221,8 @@ function renderUser(user) {
     if (logoutBtn) logoutBtn.hidden = true;
 
     if (sidebarAvatar) sidebarAvatar.innerHTML = iconSvg("User", 16);
-    if (sidebarUserName) sidebarUserName.textContent = "Chế độ Khách";
-    if (sidebarUserSub) sidebarUserSub.textContent = "Lưu cục bộ trên máy";
+    if (sidebarUserName) sidebarUserName.textContent = "Khách";
+    if (sidebarUserSub) sidebarUserSub.textContent = "Đồng bộ & Cài đặt";
   }
 }
 
