@@ -1434,8 +1434,10 @@ function renderShortAnswer(container, question, isExam = false) {
     submitBtn.addEventListener("click", () => submitShortAnswer(container, question, input.value));
 
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter" && !e.repeat) {
         e.preventDefault();
+        e.stopPropagation();
         submitBtn.click();
       }
     });
@@ -1812,10 +1814,28 @@ function renderPaletteGrid() {
 }
 
 // ---------- Phím tắt Bàn phím (Pro Mode) ----------
+function isEditableTarget(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const tag = (el.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return true;
+  if (el.isContentEditable) return true;
+  return Boolean(el.closest?.('[contenteditable="true"], [contenteditable=""]'));
+}
+
+function isInteractiveControlFocused(activeEl) {
+  if (!activeEl || activeEl.nodeType !== 1) return false;
+  if (activeEl.id === "nextBtn" || activeEl.id === "fc3dCard") return false;
+  if (activeEl.classList?.contains("option-btn") && activeEl.classList.contains("disabled")) {
+    return false;
+  }
+  return Boolean(activeEl.matches?.('button, a[href], [role="button"], summary'));
+}
+
 function setupKeyboardShortcuts() {
   window.addEventListener("keydown", (e) => {
     const quizScreen = document.getElementById("quizScreen");
     if (!quizScreen || quizScreen.hidden) return;
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const paletteModal = document.getElementById("paletteModal");
@@ -1830,32 +1850,62 @@ function setupKeyboardShortcuts() {
     // Chặn toàn bộ phím tắt phòng thi khi đang mở bất kỳ modal/sheet nào (Confirm, Scratchpad, Ctrl+K...)
     if (document.querySelector(".modal-overlay.open, .sheet-overlay.open")) return;
 
-    const tag = (e.target?.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    // Bỏ qua khi đang nhập liệu (input, textarea, select, contentEditable)
+    if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
 
-    // Space trong chế độ 3D Flashcard: Lật thẻ
+    const focusedOtherControl = isInteractiveControlFocused(document.activeElement);
+
+    // Space & 1/2 trong chế độ 3D Flashcard: Lật thẻ và tự đánh giá
     if (engine.studyMode === "flashcard") {
-      if (e.key === " ") {
+      if (e.key === " " && !e.repeat && !focusedOtherControl) {
         e.preventDefault();
         document.getElementById("fc3dCard")?.click();
         return;
       }
-      if (e.key === "1") {
+      if (e.key === "1" && !e.repeat) {
         e.preventDefault();
         document.getElementById("fcAgainBtn")?.click();
         return;
       }
-      if (e.key === "2") {
+      if (e.key === "2" && !e.repeat) {
         e.preventDefault();
         document.getElementById("fcGoodBtn")?.click();
         return;
       }
     }
 
+    // Essay flashcard trong chế độ Luyện tập: Space để lật thẻ, 1/2 để tự đánh giá sau khi lật
+    if (
+      engine.studyMode === "practice" &&
+      !engine.answered &&
+      engine.current &&
+      questionType(engine.current) === "essay"
+    ) {
+      if (e.key === " " && !e.repeat && !focusedOtherControl) {
+        const flipBtn = document.querySelector("#optionsContainer .toggle-answer-btn");
+        if (flipBtn && !flipBtn.hidden) {
+          e.preventDefault();
+          flipBtn.click();
+          return;
+        }
+      }
+      if ((e.key === "1" || e.key === "2") && !e.repeat) {
+        const gradeDiv = document.querySelector("#optionsContainer .flashcard-grade");
+        if (gradeDiv && !gradeDiv.hidden && gradeDiv.style.display !== "none") {
+          const gradeBtn = gradeDiv.querySelector(e.key === "1" ? ".grade-btn.again" : ".grade-btn.good");
+          if (gradeBtn) {
+            e.preventDefault();
+            gradeBtn.click();
+            return;
+          }
+        }
+      }
+    }
+
     // Phím chọn đáp án 1-4 hoặc A-D
     const key = e.key.toUpperCase();
     const keyToIndex = { "1": 0, "2": 1, "3": 2, "4": 3, "A": 0, "B": 1, "C": 2, "D": 3 };
-    if (keyToIndex[key] !== undefined && (engine.studyMode === "exam" || !engine.answered)) {
+    if (!e.repeat && keyToIndex[key] !== undefined && (engine.studyMode === "exam" || !engine.answered)) {
       const idx = keyToIndex[key];
       const buttons = document.querySelectorAll("#optionsContainer .option-btn");
       if (buttons[idx] && !buttons[idx].classList.contains("disabled")) {
@@ -1865,16 +1915,10 @@ function setupKeyboardShortcuts() {
       }
     }
 
-    // Phím Enter (khi không đang focus nút khác) hoặc Space (chỉ ở Practice sau khi đã trả lời)
-    const activeEl = document.activeElement;
-    const focusedOtherBtn =
-      activeEl &&
-      activeEl.tagName === "BUTTON" &&
-      activeEl.id !== "nextBtn" &&
-      !activeEl.classList.contains("option-btn");
-
+    // Phím Enter (khi không đang focus nút/điều khiển khác) hoặc Space (chỉ ở Practice sau khi đã trả lời)
     if (
-      !focusedOtherBtn &&
+      !e.repeat &&
+      !focusedOtherControl &&
       (e.key === "Enter" || (e.key === " " && engine.studyMode === "practice" && engine.answered))
     ) {
       const nextBtn = document.getElementById("nextBtn");
@@ -2042,6 +2086,7 @@ function renderDesktopDock() {
 
   const shortcutsGrid = document.getElementById("dockShortcutsGrid");
   if (shortcutsGrid) {
+    const isEssayPractice = !isExam && !isFlashcard && engine.current && questionType(engine.current) === "essay";
     shortcutsGrid.innerHTML = isFlashcard
       ? `
         <span><kbd>Space</kbd> Lật thẻ</span>
@@ -2051,14 +2096,23 @@ function renderDesktopDock() {
         <span><kbd>B</kbd> Lưu câu</span>
         <span><kbd>Z</kbd> Tập trung</span>
       `
-      : `
-        <span><kbd>A-D</kbd> Chọn</span>
-        <span><kbd>Enter</kbd> Tiếp</span>
-        <span><kbd>←/→</kbd> Chuyển</span>
-        <span><kbd>F</kbd> Gắn cờ</span>
-        <span><kbd>S</kbd> Giấy nháp</span>
-        <span><kbd>Z</kbd> Tập trung</span>
-      `;
+      : isEssayPractice
+        ? `
+          <span><kbd>Space</kbd> Lật thẻ</span>
+          <span><kbd>1/2</kbd> Đánh giá</span>
+          <span><kbd>Enter</kbd> Tiếp</span>
+          <span><kbd>←/→</kbd> Chuyển</span>
+          <span><kbd>F</kbd> Gắn cờ</span>
+          <span><kbd>Z</kbd> Tập trung</span>
+        `
+        : `
+          <span><kbd>1-4 / A-D</kbd> Chọn</span>
+          <span><kbd>Enter</kbd> Tiếp</span>
+          <span><kbd>←/→</kbd> Chuyển</span>
+          <span><kbd>F</kbd> Gắn cờ</span>
+          <span><kbd>S</kbd> Giấy nháp</span>
+          <span><kbd>Z</kbd> Tập trung</span>
+        `;
   }
 
   const dockSubmitBtn = document.getElementById("dockSubmitExamBtn");
