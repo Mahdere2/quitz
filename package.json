@@ -14,7 +14,7 @@
   "dependencies": {
     "firebase": "^10.14.1",
     "katex": "^0.19.1",
-    "lucide": "^1.31.0"
+    "lucide": "^1.90.0"
   },
   "devDependencies": {
     "vite": "^5.4.11",
