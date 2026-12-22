@@ -6,6 +6,7 @@ import { dueEntries, getSrsStats } from "../../core/srs.js";
 import { importantCount } from "../../core/flags.js";
 import { parseQuizData } from "../../core/quiz-parser.js";
 import { SAMPLE_DECKS, countDeckQuestions } from "../../core/sample-decks.js";
+import { loadSampleQuiz } from "../../core/sample-quiz.js";
 import { showTab } from "../router.js";
 import { iconSvg } from "../icons.js";
 import { toast, toastError, toastSuccess } from "../toast.js";
@@ -84,6 +85,10 @@ export function initHomeView({ onResumeSession, onReviewDue, onImportant, onQuic
 
   document.getElementById("quickExploreLibBtn")?.addEventListener("click", () => {
     showTab("libraryScreen");
+  });
+
+  document.getElementById("trySampleQuizBtn")?.addEventListener("click", () => {
+    onStartQuiz(loadSampleQuiz());
   });
 
   document.getElementById("quickTenBtn")?.addEventListener("click", () => onQuick(10));
